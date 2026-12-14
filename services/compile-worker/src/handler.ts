@@ -3,10 +3,14 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import {
+  APPENDIX_PREFIX,
+  expandToPages,
+  groupBlocks,
   keys,
   makeCoverPage,
-  mergeSections,
+  mergePages,
   s3Keys,
+  type PageRef,
   type Proposal,
   type ProposalVersion,
   type TemplateVersion,
@@ -66,12 +70,30 @@ export async function compileVersion(msg: Message): Promise<void> {
   await setJob(msg.jobId, { status: 'running' });
   const started = Date.now();
 
-  const ordered = [...ver.sections].sort((a, b) => a.order - b.order);
-  const inputs = await Promise.all(
-    ordered.map(async (s) => {
+  // Page layouts (current); older versions stored whole sections, which expand the same way.
+  let pages: PageRef[] = ver.pages ?? [];
+  if (!pages.length && ver.sections?.length) {
+    const counts = new Map<string, number>();
+    for (const s of ver.sections) {
       const tv = await get<TemplateVersion>(keys.templateVersion(s.templateId, s.templateVersion));
-      if (!tv) throw new Error(`Template ${s.templateId} v${s.templateVersion} not found`);
-      return { templateId: s.templateId, bytes: await bytes(tv.s3Key) };
+      counts.set(`${s.templateId}@${s.templateVersion}`, tv?.pageCount ?? 0);
+    }
+    pages = expandToPages([...ver.sections].sort((a, b) => a.order - b.order), (id, v) => counts.get(`${id}@${v}`) ?? 0);
+  }
+  const sources = new Map<string, Uint8Array>();
+  await Promise.all(
+    [...new Set(pages.map((x) => `${x.src}@${x.v}`))].map(async (k) => {
+      const at = k.lastIndexOf('@');
+      const src = k.slice(0, at);
+      const v = Number(k.slice(at + 1));
+      let key: string;
+      if (src.startsWith(APPENDIX_PREFIX)) key = s3Keys.appendix(msg.proposalId, src.slice(APPENDIX_PREFIX.length), v);
+      else {
+        const tv = await get<TemplateVersion>(keys.templateVersion(src, v));
+        if (!tv) throw new Error(`Template ${src} v${v} not found`);
+        key = tv.s3Key;
+      }
+      sources.set(k, await bytes(key));
     }),
   );
   let cover: Uint8Array | undefined;
@@ -84,7 +106,12 @@ export async function compileVersion(msg: Message): Promise<void> {
       companyName: process.env.COMPANY_NAME || undefined,
     });
   }
-  const out = await mergeSections(inputs, { cover, title: String(ver.intakeSnapshot.projectName ?? 'Proposal') });
+  const out = await mergePages(sources, pages, { cover, title: String(ver.intakeSnapshot.projectName ?? 'Proposal') });
+  const offset = cover ? 1 : 0;
+  const sectionPages = [
+    ...(cover ? [{ templateId: 'GENERATED-COVER', from: 1, to: 1 }] : []),
+    ...groupBlocks(pages, offset).map((b) => ({ templateId: b.src, from: b.from, to: b.to })),
+  ];
 
   await s3.send(new PutObjectCommand({ Bucket: bucket, Key: outputKey, Body: out.bytes, ContentType: 'application/pdf' }));
   await s3.send(
@@ -101,7 +128,7 @@ export async function compileVersion(msg: Message): Promise<void> {
       Key: keys.version(msg.proposalId, msg.version),
       UpdateExpression: 'SET compiledKey = :k, pageCount = :n, sectionPages = :sp, compiledAt = :t',
       ConditionExpression: 'attribute_exists(PK)',
-      ExpressionAttributeValues: { ':k': outputKey, ':n': out.pageCount, ':sp': out.sectionPages, ':t': new Date().toISOString() },
+      ExpressionAttributeValues: { ':k': outputKey, ':n': out.pageCount, ':sp': sectionPages, ':t': new Date().toISOString() },
     }),
   );
   await setJob(msg.jobId, { status: 'done', outputKey, pageCount: out.pageCount });

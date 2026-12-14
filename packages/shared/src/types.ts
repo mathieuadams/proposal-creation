@@ -27,10 +27,28 @@ export interface AnswerMeta {
 
 export type JsonLogic = boolean | number | string | null | JsonLogic[] | { [op: string]: JsonLogic };
 
+export type ConditionOp = 'eq' | 'neq' | 'in' | 'gt' | 'gte' | 'lt' | 'lte' | 'filled' | 'empty';
+
+/** One editable condition: "<field> <op> <value>". */
+export interface Condition {
+  field: string;
+  op: ConditionOp;
+  /** For `in`, a list; otherwise a single value. Ignored for filled/empty. */
+  value?: string | number | string[];
+}
+
 export interface SelectionRule {
   id: string;
   description: string;
+  /** Authoritative logic evaluated by the engine. Built from `conditions` when those are present. */
   when: JsonLogic;
+  /** Editor form of the rule. Empty list + match "always" means the rule always fires. */
+  conditions?: Condition[];
+  match?: 'all' | 'any' | 'always';
+  /**
+   * What the rule adds. Each entry is a template id ("SDD-08-IGNITION") or a template id
+   * with a page subset ("SDD-07-ARCH:1-3,6"), pages counted inside that template.
+   */
   include: string[];
 }
 
@@ -69,7 +87,58 @@ export interface SectionRef {
   order: number;
   source: 'rule' | 'manual';
   ruleIds?: string[];
+  /** 1-based pages of the template to use, in order. Undefined = every page. */
+  pages?: number[];
 }
+
+/**
+ * One page of the proposal layout. `src` is a library template id, or "APPX:<docId>" for a
+ * proposal-only appendix document. `p` is the 1-based page inside that source version.
+ */
+export interface PageRef {
+  src: string;
+  v: number;
+  p: number;
+  /** Rule ids that put this page in, or "manual". Display only. */
+  r?: string;
+}
+
+/** A contiguous run of pages from one source, used for labels, extract and section ranges. */
+export interface PageBlock {
+  src: string;
+  v: number;
+  from: number;
+  to: number;
+  pages: number[];
+}
+
+/** A named proposal template: its own mapping rules from intake answers to template pages. */
+export interface ProposalTemplate {
+  templateSetId: string;
+  name: string;
+  description?: string;
+  ruleSet: RuleSet;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export type AppendixKind = 'upload' | 'text';
+
+/** A document that belongs to one proposal only (not the shared library). */
+export interface AppendixDoc {
+  docId: string;
+  title: string;
+  kind: AppendixKind;
+  version: number;
+  s3Key: string;
+  pageCount: number;
+  /** Source text for kind "text" (lightweight markdown). */
+  text?: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export const APPENDIX_PREFIX = 'APPX:';
 
 export type ProposalStatus = 'Draft' | 'In review' | 'Issued' | 'Archived';
 
@@ -82,7 +151,12 @@ export interface Proposal {
   ownerName?: string;
   currentVersion: number;
   lockVersion: number;
+  /** Proposal template whose rules drive selection. */
+  templateSetId: string;
+  /** @deprecated superseded by `pages`; kept for proposals created before page layouts. */
   sections: SectionRef[];
+  /** The proposal layout, page by page. */
+  pages: PageRef[];
   includeGeneratedCover: boolean;
   createdAt: string;
   updatedAt: string;
@@ -94,6 +168,8 @@ export interface ProposalVersion {
   version: number;
   intakeSnapshot: IntakeAnswers;
   sections: SectionRef[];
+  pages: PageRef[];
+  templateSetId?: string;
   includeGeneratedCover: boolean;
   compiledKey?: string;
   pageCount?: number;

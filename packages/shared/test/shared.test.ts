@@ -2,7 +2,23 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { defaultRules, evaluate, extractPages, mergeSections, selectSections, validateIntake, normaliseIntake } from '../src/index';
+import {
+  applyRuleLayout,
+  buildWhen,
+  defaultRules,
+  evaluate,
+  expandToPages,
+  extractPages,
+  formatPageList,
+  groupBlocks,
+  mergePages,
+  mergeSections,
+  normaliseIntake,
+  parsePageList,
+  renderTextDoc,
+  selectSections,
+  validateIntake,
+} from '../src/index';
 import { walkerIntake } from '../src/fixtures';
 import type { TemplateMeta } from '../src/types';
 
@@ -71,4 +87,61 @@ describe('pdf merge', () => {
     expect(extracted.byteLength).toBeGreaterThan(0);
     await expect(extractPages(out.bytes, [{ from: 70, to: 80 }])).rejects.toThrow(RangeError);
   }, 60_000);
+});
+
+describe('page layouts', () => {
+  const count = (id: string) => manifest.find((m) => m.templateId === id)!.pageCount;
+
+  it('parses and formats page lists', () => {
+    expect(parsePageList('1-3, 6')).toEqual([1, 2, 3, 6]);
+    expect(formatPageList([1, 2, 3, 6, 8, 9])).toBe('1-3,6,8-9');
+    expect(() => parsePageList('3-1')).toThrow();
+  });
+
+  it('builds the same logic from conditions as hand-written JSON Logic', () => {
+    const when = buildWhen([{ field: 'pvFneCount', op: 'gt', value: 0 }, { field: 'bessFneCount', op: 'gt', value: 0 }], 'any');
+    expect(evaluate(when, { pvFneCount: 0, bessFneCount: 2 })).toBe(true);
+    expect(evaluate(when, { pvFneCount: 0 })).toBe(false);
+    expect(buildWhen([], 'always')).toBe(true);
+  });
+
+  it('includes a page subset of a template', () => {
+    const rules = { version: 1, rules: [{ id: 'R1', description: '', when: true, include: ['SDD-07-ARCH:2-3', 'SDD-07-ARCH:9'] }] };
+    const sel = selectSections({}, rules, templates);
+    expect(sel.sections[0]!.pages).toEqual([2, 3, 9]);
+    expect(expandToPages(sel.sections, (id) => count(id)).map((p) => p.p)).toEqual([2, 3, 9]);
+  });
+
+  it('expands Walker to 76 pages and keeps manual and appendix pages when rules re-run', () => {
+    const sel = selectSections(walkerIntake, defaultRules, templates);
+    const pages = expandToPages(sel.sections, (id) => count(id));
+    expect(pages).toHaveLength(76);
+    const withExtras = [...pages, { src: 'X-EXTRA', v: 1, p: 1, r: 'manual' }, { src: 'APPX:abc', v: 1, p: 1 }];
+    const rerun = applyRuleLayout(withExtras, expandToPages(selectSections({ ...walkerIntake, pvFneCount: 0 }, defaultRules, templates).sections, (id) => count(id)));
+    expect(rerun.at(-1)!.src).toBe('APPX:abc');
+    expect(rerun.at(-2)!.src).toBe('X-EXTRA');
+    expect(rerun.some((p) => p.src === 'DWG-04-FIBER')).toBe(false);
+  });
+
+  it('merges a reordered page layout and groups blocks', async () => {
+    const sources = new Map(manifest.map((m) => [`${m.templateId}@1`, readFileSync(join(seedDir, `${m.templateId}.pdf`))]));
+    const layout = [
+      { src: 'SDD-08-IGNITION', v: 1, p: 3 },
+      { src: 'SDD-08-IGNITION', v: 1, p: 1 },
+      { src: 'SDD-00-COVER', v: 1, p: 1 },
+    ];
+    const out = await mergePages(sources, layout);
+    expect(out.pageCount).toBe(3);
+    expect(groupBlocks(layout).map((b) => [b.src, b.from, b.to, b.pages.join('/')])).toEqual([
+      ['SDD-08-IGNITION', 1, 2, '3/1'],
+      ['SDD-00-COVER', 3, 3, '1'],
+    ]);
+  });
+
+  it('renders free-form text to PDF pages', async () => {
+    const md = ['# Clarifications', 'Some **bold** words in a paragraph \u2192 arrows become ASCII.', '', '- first', '- second', '', '| Item | Response |', '| --- | --- |', '| NERC CIP | Not included |'].join('\n');
+    const long = Array.from({ length: 120 }, (_, i) => `Line ${i} of a long appendix paragraph.`).join('\n\n');
+    expect((await renderTextDoc(md)).pageCount).toBe(1);
+    expect((await renderTextDoc(long)).pageCount).toBeGreaterThan(1);
+  });
 });

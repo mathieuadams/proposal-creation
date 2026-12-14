@@ -1,55 +1,109 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { makeCoverPage, mergeSections, renumber, type SectionRef, type TemplateMeta } from '@proposal/shared';
-import { api, templateBytes } from '../api';
-import { PdfViewer, type PageLabel, type PdfViewerHandle } from '../components/PdfViewer';
-import type { ProposalCtx } from './ProposalPage';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  APPENDIX_PREFIX,
+  groupBlocks,
+  makeCoverPage,
+  mergePages,
+  type AppendixDoc,
+  type PageRef,
+  type TemplateMeta,
+} from '@proposal/shared';
+import { api, sourceBytes } from '../api';
 import { getConfig } from '../config';
+import { PdfViewer, type PageLabel, type PdfViewerHandle } from '../components/PdfViewer';
+import { Thumb } from '../components/Thumb';
+import type { ProposalCtx } from './ProposalPage';
 
-/** Above this size the browser preview is skipped in favour of a server compile. */
 const BROWSER_MERGE_LIMIT = 150 * 1024 * 1024;
+type Drag = { kind: 'layout'; index: number } | { kind: 'new'; pages: PageRef[] };
 
 export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
+  const proposalId = ctx.proposal.proposalId;
   const [templates, setTemplates] = useState<TemplateMeta[]>([]);
-  const [sections, setSections] = useState<SectionRef[]>(ctx.proposal.sections);
+  const [docs, setDocs] = useState<AppendixDoc[]>([]);
+  const [layout, setLayout] = useState<PageRef[]>(ctx.proposal.pages ?? []);
   const [includeCover, setIncludeCover] = useState(ctx.proposal.includeGeneratedCover);
-  const [missing, setMissing] = useState<{ templateId: string; ruleIds: string[] }[]>([]);
-  const [intakeErrors, setIntakeErrors] = useState<string[]>([]);
-  const [filter, setFilter] = useState('');
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ pages: PageRef[]; summary: string } | null>(null);
   const [preview, setPreview] = useState<{ bytes: Uint8Array; labels: PageLabel[]; title: string } | null>(null);
-  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [filter, setFilter] = useState('');
+  const [editor, setEditor] = useState<{ doc?: AppendixDoc; title: string; text: string } | null>(null);
+  const drag = useRef<Drag | null>(null);
+  const [dropAt, setDropAt] = useState<number | null>(null);
   const viewer = useRef<PdfViewerHandle>(null);
+
+  const loadDocs = useCallback(() => api.appendix(proposalId).then((r) => setDocs(r.items), ctx.handleError), [proposalId, ctx.handleError]);
 
   useEffect(() => {
     api.templates().then((r) => setTemplates(r.items), ctx.handleError);
-  }, [ctx.handleError]);
+    void loadDocs();
+  }, [ctx.handleError, loadDocs]);
 
   useEffect(() => {
-    setSections(ctx.proposal.sections);
+    setLayout(ctx.proposal.pages ?? []);
     setIncludeCover(ctx.proposal.includeGeneratedCover);
     setDirty(false);
-  }, [ctx.proposal.sections, ctx.proposal.includeGeneratedCover]);
+  }, [ctx.proposal.pages, ctx.proposal.includeGeneratedCover]);
 
-  const byId = useMemo(() => new Map(templates.map((t) => [t.templateId, t])), [templates]);
-  const selectedIds = new Set(sections.map((s) => s.templateId));
-  const library = templates.filter(
-    (t) => !selectedIds.has(t.templateId) && `${t.templateId} ${t.title} ${t.category}`.toLowerCase().includes(filter.toLowerCase()),
-  );
-  const totalPages = sections.reduce((n, s) => n + (byId.get(s.templateId)?.pageCount ?? 0), 0) + (includeCover ? 1 : 0);
+  const tplById = useMemo(() => new Map(templates.map((t) => [t.templateId, t])), [templates]);
+  const docById = useMemo(() => new Map(docs.map((d) => [`${APPENDIX_PREFIX}${d.docId}`, d])), [docs]);
+  const title = (src: string) => (src.startsWith(APPENDIX_PREFIX) ? `Appendix: ${docById.get(src)?.title ?? src}` : `${src} — ${tplById.get(src)?.title ?? ''}`);
+  const latest = (src: string) => (src.startsWith(APPENDIX_PREFIX) ? docById.get(src)?.version : tplById.get(src)?.latestVersion);
+  const blocks = useMemo(() => groupBlocks(layout), [layout]);
 
-  function update(next: SectionRef[]) {
-    setSections(renumber(next));
+  function change(next: PageRef[]) {
+    setLayout(next);
     setDirty(true);
   }
 
+  function insertAt(index: number, pages: PageRef[]) {
+    change([...layout.slice(0, index), ...pages, ...layout.slice(index)]);
+  }
+
+  function onDrop(target: number) {
+    const d = drag.current;
+    drag.current = null;
+    setDropAt(null);
+    if (!d || !ctx.canEdit) return;
+    if (d.kind === 'new') return insertAt(target, d.pages);
+    if (d.index === target || d.index + 1 === target) return;
+    const next = [...layout];
+    const [item] = next.splice(d.index, 1);
+    next.splice(target > d.index ? target - 1 : target, 0, item!);
+    change(next);
+  }
+
+  const templatePages = (t: TemplateMeta): PageRef[] =>
+    Array.from({ length: t.pageCount ?? 0 }, (_, i) => ({ src: t.templateId, v: t.latestVersion, p: i + 1, r: 'manual' }));
+  const docPages = (d: AppendixDoc): PageRef[] =>
+    Array.from({ length: d.pageCount }, (_, i) => ({ src: `${APPENDIX_PREFIX}${d.docId}`, v: d.version, p: i + 1, r: 'manual' }));
+
+  /** Move every page of a source to its newest version, dropping pages that no longer exist. */
+  function upgrade(src: string) {
+    const v = latest(src);
+    const n = src.startsWith(APPENDIX_PREFIX) ? docById.get(src)?.pageCount : tplById.get(src)?.pageCount;
+    if (!v || !n) return;
+    change(layout.filter((x) => x.src !== src || x.p <= n).map((x) => (x.src === src ? { ...x, v } : x)));
+  }
+
   async function runRules() {
-    setBusy('Running selection rules…');
+    setBusy('Applying the intake form rules…');
     try {
-      const r = await api.selection(ctx.proposal.proposalId);
-      update(r.sections);
-      setMissing(r.missing);
-      setIntakeErrors(r.intakeErrors.map((e) => e.message));
+      const r = await api.selection(proposalId);
+      const parts = [
+        r.diff.added.length ? `adds ${r.diff.added.join(', ')}` : '',
+        r.diff.removed.length ? `removes ${r.diff.removed.join(', ')}` : '',
+        r.diff.changed.length ? `changes pages of ${r.diff.changed.join(', ')}` : '',
+      ].filter(Boolean);
+      const extra = [
+        r.missing.length ? `Not in the library yet: ${r.missing.map((m) => m.templateId).join(', ')}.` : '',
+        r.intakeErrors.length ? `Intake incomplete (${r.intakeErrors.length} required fields).` : '',
+      ].filter(Boolean);
+      if (!parts.length && layout.length) setNotice(`The form already matches the layout. ${extra.join(' ')}`);
+      else setPending({ pages: r.pages, summary: `${parts.join('; ') || `builds ${r.pages.length} pages`}. ${extra.join(' ')}` });
     } catch (e) {
       ctx.handleError(e);
     } finally {
@@ -58,9 +112,9 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
   }
 
   async function save() {
-    setBusy('Saving sections…');
+    setBusy('Saving layout…');
     try {
-      const r = await api.saveSections(ctx.proposal.proposalId, sections, includeCover, ctx.proposal.lockVersion);
+      const r = await api.savePages(proposalId, layout, includeCover, ctx.proposal.lockVersion);
       ctx.setProposal(r.proposal);
       setDirty(false);
     } catch (e) {
@@ -70,14 +124,20 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
     }
   }
 
-  async function combinePreview() {
-    setBusy(`Combining ${sections.length} sections in the browser…`);
+  async function combine() {
+    setBusy(`Combining ${layout.length} pages in the browser…`);
     try {
-      const inputs = await Promise.all(sections.map(async (s) => ({ templateId: s.templateId, bytes: await templateBytes(s.templateId, s.templateVersion) })));
-      const size = inputs.reduce((n, i) => n + i.bytes.byteLength, 0);
+      const keysNeeded = [...new Set(layout.map((x) => `${x.src}@${x.v}`))];
+      const sources = new Map<string, Uint8Array>();
+      let size = 0;
+      for (const k of keysNeeded) {
+        const at = k.lastIndexOf('@');
+        const b = await sourceBytes(proposalId, k.slice(0, at), Number(k.slice(at + 1)));
+        size += b.byteLength;
+        sources.set(k, b);
+      }
       if (size > BROWSER_MERGE_LIMIT) {
-        setBusy(null);
-        alert('This proposal is too large to combine in the browser. Use Compile on the next tab.');
+        setNotice('This proposal is too large to combine in the browser. Use Compile on the next tab.');
         return;
       }
       const cover = includeCover
@@ -88,11 +148,15 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
             companyName: getConfig().companyName,
           })
         : undefined;
-      const out = await mergeSections(inputs, { cover });
+      const out = await mergePages(sources, layout, { cover });
+      const off = cover ? 1 : 0;
       setPreview({
         bytes: out.bytes,
         title: 'Combined preview',
-        labels: out.sectionPages.map((sp) => ({ from: sp.from, to: sp.to, label: sp.templateId === 'GENERATED-COVER' ? 'Generated cover' : `${sp.templateId} v${sections.find((s) => s.templateId === sp.templateId)?.templateVersion ?? ''}` })),
+        labels: [
+          ...(cover ? [{ from: 1, to: 1, label: 'Generated cover' }] : []),
+          ...groupBlocks(layout, off).map((b) => ({ from: b.from, to: b.to, label: `${b.src.startsWith(APPENDIX_PREFIX) ? 'Appendix' : b.src} v${b.v}` })),
+        ],
       });
     } catch (e) {
       ctx.handleError(e);
@@ -101,11 +165,28 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
     }
   }
 
-  async function previewTemplate(t: TemplateMeta, version = t.latestVersion) {
-    setBusy(`Loading ${t.templateId}…`);
+  async function showSource(src: string, v: number, page?: number) {
     try {
-      const bytes = await templateBytes(t.templateId, version);
-      setPreview({ bytes, title: `${t.templateId} v${version} — ${t.title}`, labels: [{ from: 1, to: t.pageCount ?? 9999, label: `${t.templateId} v${version}` }] });
+      const bytes = await sourceBytes(proposalId, src, v);
+      setPreview({ bytes, title: `${title(src)} v${v}`, labels: [] });
+      if (page) setTimeout(() => viewer.current?.scrollToPage(page), 300);
+    } catch (e) {
+      ctx.handleError(e);
+    }
+  }
+
+  async function uploadPdf(file: File, docTitle: string, existing?: AppendixDoc) {
+    setBusy('Uploading…');
+    try {
+      const { uploadKey, url } = await api.appendixUploadUrl(proposalId);
+      const put = await fetch(url, { method: 'PUT', body: file, headers: { 'content-type': 'application/pdf' } });
+      if (!put.ok) throw new Error(`Upload failed (${put.status})`);
+      if (existing) await api.updateAppendix(proposalId, existing.docId, { uploadKey, expectedVersion: existing.version });
+      else {
+        const { doc } = await api.createAppendix(proposalId, { kind: 'upload', title: docTitle, uploadKey });
+        change([...layout, ...docPages(doc)]);
+      }
+      await loadDocs();
     } catch (e) {
       ctx.handleError(e);
     } finally {
@@ -113,22 +194,26 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
     }
   }
 
-  function jumpTo(templateId: string) {
-    const l = preview?.labels.find((x) => x.label.startsWith(`${templateId} `));
-    if (l && preview?.title === 'Combined preview') viewer.current?.scrollToPage(l.from);
-    else {
-      const t = byId.get(templateId);
-      if (t) void previewTemplate(t, sections.find((s) => s.templateId === templateId)?.templateVersion);
+  async function saveText() {
+    if (!editor) return;
+    setBusy('Saving text page…');
+    try {
+      if (editor.doc) await api.updateAppendix(proposalId, editor.doc.docId, { title: editor.title, text: editor.text, expectedVersion: editor.doc.version });
+      else {
+        const { doc } = await api.createAppendix(proposalId, { kind: 'text', title: editor.title, text: editor.text });
+        change([...layout, ...docPages(doc)]);
+      }
+      setEditor(null);
+      await loadDocs();
+    } catch (e) {
+      ctx.handleError(e);
+    } finally {
+      setBusy(null);
     }
   }
 
-  function move(from: number, to: number) {
-    if (to < 0 || to >= sections.length || from === to) return;
-    const next = [...sections];
-    const [item] = next.splice(from, 1);
-    next.splice(to, 0, item!);
-    update(next);
-  }
+  const libraryShown = templates.filter((t) => `${t.templateId} ${t.title} ${t.category}`.toLowerCase().includes(filter.toLowerCase()));
+  const usedSources = new Set(layout.map((x) => x.src));
 
   return (
     <div className="assembly">
@@ -136,123 +221,291 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
         <h3>Template library</h3>
         <input placeholder="Filter templates" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <ul>
-          {library.map((t) => (
+          {libraryShown.map((t) => (
             <li key={t.templateId} className="tpl">
-              <button className="link" onClick={() => void previewTemplate(t)} title="Preview">
-                <strong>{t.templateId}</strong>
-              </button>
+              <div className="row between">
+                <button className="link" onClick={() => setExpanded(expanded === t.templateId ? null : t.templateId)}>
+                  {expanded === t.templateId ? '▾' : '▸'} <strong>{t.templateId}</strong>
+                </button>
+                {ctx.canEdit && (
+                  <button
+                    className="small"
+                    draggable
+                    onDragStart={() => (drag.current = { kind: 'new', pages: templatePages(t) })}
+                    onClick={() => change([...layout, ...templatePages(t)])}
+                    title="Add every page (or drag into the layout)"
+                  >
+                    + all
+                  </button>
+                )}
+              </div>
               <div className="muted small">
                 {t.title} · {t.pageCount ?? '?'} p · v{t.latestVersion}
+                {usedSources.has(t.templateId) ? ' · in use' : ''}
               </div>
-              {ctx.canEdit && (
-                <button
-                  className="small"
-                  onClick={() => update([...sections, { templateId: t.templateId, templateVersion: t.latestVersion, order: 0, source: 'manual' }])}
-                >
-                  Add
-                </button>
+              {expanded === t.templateId && (
+                <div className="mini-grid">
+                  {templatePages(t).map((pg) => (
+                    <div
+                      key={pg.p}
+                      className="mini"
+                      draggable={ctx.canEdit}
+                      onDragStart={() => (drag.current = { kind: 'new', pages: [pg] })}
+                      title={`Page ${pg.p} — drag into the layout or click to add`}
+                    >
+                      <div onClick={() => void showSource(t.templateId, t.latestVersion, pg.p)}>
+                        <Thumb proposalId={proposalId} src={pg.src} v={pg.v} p={pg.p} width={70} />
+                      </div>
+                      <div className="row between small">
+                        <span>p. {pg.p}</span>
+                        {ctx.canEdit && (
+                          <button className="link small" onClick={() => change([...layout, pg])}>
+                            +
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
             </li>
           ))}
-          {!library.length && <li className="muted small">No other templates.</li>}
         </ul>
-      </aside>
 
-      <section className="panel sections">
-        <div className="toolbar">
-          <h3>
-            Proposal sections <span className="muted">({sections.length} · {totalPages} pages)</span>
-          </h3>
-        </div>
-        <div className="row wrap">
-          <button onClick={() => void runRules()} disabled={!ctx.canEdit || !!busy}>
-            Select from intake rules
-          </button>
-          <button onClick={() => void combinePreview()} disabled={!sections.length || !!busy}>
-            Combine preview
-          </button>
-          <button className="primary" onClick={() => void save()} disabled={!ctx.canEdit || !dirty || !!busy}>
-            Save sections
-          </button>
-        </div>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={includeCover}
-            disabled={!ctx.canEdit}
-            onChange={(e) => {
-              setIncludeCover(e.target.checked);
-              setDirty(true);
-            }}
-          />
-          Add generated cover page from intake
-        </label>
-        {busy && <div className="muted">{busy}</div>}
-        {intakeErrors.length > 0 && <div className="warn-box">Intake incomplete: {intakeErrors.slice(0, 3).join('; ')}{intakeErrors.length > 3 ? '…' : ''}</div>}
-        {missing.length > 0 && (
-          <div className="warn-box">
-            Rules asked for templates not in the library yet: {missing.map((m) => `${m.templateId} (${m.ruleIds.join(', ')})`).join(', ')}
-          </div>
-        )}
-        <ol className="section-list">
-          {sections.map((s, i) => {
-            const t = byId.get(s.templateId);
-            const newer = t && t.latestVersion > s.templateVersion;
+        <h3 className="mt">Appendix (this proposal only)</h3>
+        <ul>
+          {docs.map((d) => {
+            const src = `${APPENDIX_PREFIX}${d.docId}`;
             return (
-              <li
-                key={s.templateId}
-                draggable={ctx.canEdit}
-                onDragStart={() => setDragIndex(i)}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={() => {
-                  if (dragIndex !== null) move(dragIndex, i);
-                  setDragIndex(null);
-                }}
-                className={dragIndex === i ? 'dragging' : ''}
-              >
-                <div className="sec-main" onClick={() => jumpTo(s.templateId)}>
-                  <strong>{s.templateId}</strong> <span className="muted">v{s.templateVersion}</span>
-                  <div className="small">{t?.title ?? 'Unknown template'}</div>
-                  <div className="small muted">
-                    {t?.pageCount ?? '?'} pages · {s.source === 'rule' ? `rule ${s.ruleIds?.join(', ')}` : 'added manually'}
-                    {newer && (
-                      <button
-                        className="link small"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          update(sections.map((x) => (x.templateId === s.templateId ? { ...x, templateVersion: t!.latestVersion } : x)));
-                        }}
-                      >
-                        {' '}
-                        · newer v{t!.latestVersion} available — use it
-                      </button>
-                    )}
-                  </div>
+              <li key={d.docId} className="tpl">
+                <div className="row between">
+                  <button className="link" onClick={() => void showSource(src, d.version)}>
+                    <strong>{d.title}</strong>
+                  </button>
+                  {ctx.canEdit && (
+                    <button className="small" draggable onDragStart={() => (drag.current = { kind: 'new', pages: docPages(d) })} onClick={() => change([...layout, ...docPages(d)])}>
+                      + all
+                    </button>
+                  )}
+                </div>
+                <div className="muted small">
+                  {d.kind === 'text' ? 'Text' : 'PDF'} · {d.pageCount} p · v{d.version}
+                  {usedSources.has(src) ? ' · in use' : ''}
                 </div>
                 {ctx.canEdit && (
-                  <div className="sec-actions">
-                    <button className="small" onClick={() => move(i, i - 1)} disabled={i === 0} aria-label="Move up">
-                      ↑
-                    </button>
-                    <button className="small" onClick={() => move(i, i + 1)} disabled={i === sections.length - 1} aria-label="Move down">
-                      ↓
-                    </button>
-                    <button className="small" onClick={() => update(sections.filter((x) => x.templateId !== s.templateId))} aria-label="Remove">
-                      ✕
-                    </button>
+                  <div className="row small">
+                    {d.kind === 'text' ? (
+                      <button className="link small" onClick={() => setEditor({ doc: d, title: d.title, text: d.text ?? '' })}>
+                        Edit text
+                      </button>
+                    ) : (
+                      <label className="link small file-link">
+                        Replace PDF
+                        <input type="file" accept="application/pdf" hidden onChange={(e) => e.target.files?.[0] && void uploadPdf(e.target.files[0], d.title, d)} />
+                      </label>
+                    )}
                   </div>
                 )}
               </li>
             );
           })}
-          {!sections.length && <li className="muted">No sections yet. Use “Select from intake rules” or add from the library.</li>}
-        </ol>
+          {!docs.length && <li className="muted small">One-off documents and free-form text pages for this proposal.</li>}
+        </ul>
+        {ctx.canEdit && (
+          <div className="row wrap">
+            <button className="small" onClick={() => setEditor({ title: 'Clarifications', text: '# Clarifications\n\n- ' })}>
+              New text page
+            </button>
+            <label className="button small">
+              Upload PDF
+              <input
+                type="file"
+                accept="application/pdf"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void uploadPdf(f, f.name.replace(/\.pdf$/i, ''));
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
+        )}
+      </aside>
+
+      <section className="panel pages-panel">
+        <div className="toolbar">
+          <h3>
+            Proposal pages <span className="muted">({layout.length}{includeCover ? ' + cover' : ''})</span>
+          </h3>
+        </div>
+        <div className="row wrap">
+          <button onClick={() => void runRules()} disabled={!ctx.canEdit || !!busy}>
+            Apply intake form rules
+          </button>
+          <button onClick={() => void combine()} disabled={!layout.length || !!busy}>
+            Combine preview
+          </button>
+          <button className="primary" onClick={() => void save()} disabled={!ctx.canEdit || !dirty || !!busy}>
+            Save layout
+          </button>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={includeCover}
+              disabled={!ctx.canEdit}
+              onChange={(e) => {
+                setIncludeCover(e.target.checked);
+                setDirty(true);
+              }}
+            />
+            Generated cover page
+          </label>
+        </div>
+        {busy && <div className="muted">{busy}</div>}
+        {notice && (
+          <div className="warn-box" onClick={() => setNotice(null)}>
+            {notice}
+          </div>
+        )}
+        {pending && (
+          <div className="warn-box">
+            The intake form {pending.summary} Pages you added by hand and the appendix are kept.{' '}
+            <button
+              className="primary small"
+              onClick={() => {
+                change(pending.pages);
+                setPending(null);
+              }}
+            >
+              Apply
+            </button>{' '}
+            <button className="small" onClick={() => setPending(null)}>
+              Cancel
+            </button>
+          </div>
+        )}
+        {dirty && <div className="muted small">Unsaved layout changes.</div>}
+
+        <div
+          className="page-flow"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            if (e.target === e.currentTarget) onDrop(layout.length);
+          }}
+        >
+          {blocks.map((b) => {
+            const newer = (latest(b.src) ?? b.v) > b.v;
+            const startIndex = b.from - 1;
+            return (
+              <div key={`${b.src}-${b.from}`} className="block">
+                <div className="block-head">
+                  <div>
+                    <strong className="small">{title(b.src)}</strong> <span className="muted small">v{b.v}</span>
+                    {layout[startIndex]?.r && <span className="muted small"> · {layout[startIndex]!.r === 'manual' ? 'added by hand' : `rule ${layout[startIndex]!.r}`}</span>}
+                    {newer && ctx.canEdit && (
+                      <button className="link small" onClick={() => upgrade(b.src)}>
+                        {' '}
+                        · use newer v{latest(b.src)}
+                      </button>
+                    )}
+                  </div>
+                  {ctx.canEdit && (
+                    <button className="link small" onClick={() => change(layout.filter((_, i) => i < startIndex || i > b.to - 1))} title="Remove these pages">
+                      remove
+                    </button>
+                  )}
+                </div>
+                <div className="thumbs">
+                  {b.pages.map((p, k) => {
+                    const index = startIndex + k;
+                    return (
+                      <div
+                        key={index}
+                        className={`page-card ${dropAt === index ? 'drop-before' : ''}`}
+                        draggable={ctx.canEdit}
+                        onDragStart={() => (drag.current = { kind: 'layout', index })}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setDropAt(index);
+                        }}
+                        onDragLeave={() => setDropAt(null)}
+                        onDrop={(e) => {
+                          e.stopPropagation();
+                          onDrop(index);
+                        }}
+                        onClick={() => void showSource(b.src, b.v, p)}
+                      >
+                        <Thumb proposalId={proposalId} src={b.src} v={b.v} p={p} width={96} />
+                        <div className="row between small">
+                          <span>
+                            #{index + 1} · p.{p}
+                          </span>
+                          {ctx.canEdit && (
+                            <button
+                              className="link small"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                change(layout.filter((_, i) => i !== index));
+                              }}
+                              aria-label="Remove page"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+          {!layout.length && (
+            <div className="muted empty-drop">No pages yet. Click “Apply intake form rules”, or drag templates and pages here.</div>
+          )}
+          {layout.length > 0 && ctx.canEdit && (
+            <div
+              className={`end-drop ${dropAt === layout.length ? 'drop-before' : ''}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDropAt(layout.length);
+              }}
+              onDrop={(e) => {
+                e.stopPropagation();
+                onDrop(layout.length);
+              }}
+            >
+              Drop here to add at the end
+            </div>
+          )}
+        </div>
       </section>
 
       <section className="panel preview">
         <h3>{preview?.title ?? 'Preview'}</h3>
         <PdfViewer ref={viewer} data={preview?.bytes ?? null} labels={preview?.labels} />
       </section>
+
+      {editor && (
+        <div className="modal-bg" onClick={() => setEditor(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>{editor.doc ? 'Edit text page' : 'New text page'}</h3>
+            <input value={editor.title} onChange={(e) => setEditor({ ...editor, title: e.target.value })} placeholder="Title" />
+            <textarea rows={16} value={editor.text} onChange={(e) => setEditor({ ...editor, text: e.target.value })} />
+            <div className="muted small">
+              Formatting: <code># Heading</code>, <code>## Subheading</code>, <code>- bullet</code>, <code>1. item</code>, <code>**bold**</code>, tables with <code>| a | b |</code>.
+              {editor.doc ? ' Saving creates a new version; use “use newer” on the layout to switch to it.' : ''}
+            </div>
+            <div className="row">
+              <button className="primary" onClick={() => void saveText()} disabled={!editor.title.trim() || !editor.text.trim() || !!busy}>
+                Save
+              </button>
+              <button onClick={() => setEditor(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

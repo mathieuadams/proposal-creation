@@ -7,6 +7,7 @@ import { getConfig } from './config';
 import { ProposalList } from './pages/ProposalList';
 import { ProposalPage } from './pages/ProposalPage';
 import { TemplatesPage } from './pages/TemplatesPage';
+import { ProposalTemplatesPage } from './pages/ProposalTemplatesPage';
 
 interface Session {
   me: Me;
@@ -45,7 +46,8 @@ export function App() {
             <NavLink to="/" end>
               Proposals
             </NavLink>
-            <NavLink to="/templates">Templates</NavLink>
+            <NavLink to="/templates">Template library</NavLink>
+            <NavLink to="/proposal-templates">Proposal templates</NavLink>
           </nav>
           <div className="who">
             {session.me.name} · {session.me.role}
@@ -59,6 +61,7 @@ export function App() {
             <Route path="/" element={<ProposalList />} />
             <Route path="/p/:id/*" element={<ProposalPage />} />
             <Route path="/templates" element={<TemplatesPage />} />
+            <Route path="/proposal-templates" element={<ProposalTemplatesPage />} />
             <Route path="*" element={<div className="empty">Page not found.</div>} />
           </Routes>
         </main>

@@ -3,16 +3,20 @@ import { PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@
 import { SendMessageCommand } from '@aws-sdk/client-sqs';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import {
+  DEFAULT_TEMPLATE_SET,
+  applyRuleLayout,
+  expandToPages,
   extractPages,
   keys,
+  layoutDiff,
   normaliseIntake,
   pad,
-  renumber,
   s3Keys,
   selectSections,
   validateIntake,
   type CompileJob,
   type IntakeAnswers,
+  type PageRef,
   type Proposal,
   type ProposalStatus,
   type ProposalVersion,
@@ -24,14 +28,16 @@ import { badRequest, conflict, ifMatch, json, notFound, parseBody, type Event, t
 import {
   audit,
   clean,
-  getActiveRules,
   getItem,
+  getProposalTemplate,
   getProposal,
-  getTemplateVersion,
   getVersion,
   listTemplates,
   proposalIndexAttrs,
+  sourcePageCounts,
 } from '../lib/repo';
+
+const MAX_PAGES = 2000;
 
 const STATUSES: ProposalStatus[] = ['Draft', 'In review', 'Issued', 'Archived'];
 const PRESENCE_TTL_S = 60;
@@ -74,8 +80,9 @@ function checkIntake(raw: unknown): IntakeAnswers {
 
 export async function createProposal(event: Event, user: User): Promise<Result> {
   requireRole(user, 'Editor');
-  const body = parseBody<{ answers?: IntakeAnswers; name?: string }>(event);
+  const body = parseBody<{ answers?: IntakeAnswers; name?: string; templateSetId?: string }>(event);
   const answers = checkIntake(body.answers ?? {});
+  const templateSetId = (await getProposalTemplate(String(body.templateSetId || DEFAULT_TEMPLATE_SET))).templateSetId;
   const id = randomUUID();
   const ts = nowIso();
   const name = String(body.name ?? answers.projectName ?? 'Untitled proposal').slice(0, 200);
@@ -88,7 +95,9 @@ export async function createProposal(event: Event, user: User): Promise<Result> 
     ownerName: user.name,
     currentVersion: 0,
     lockVersion: 1,
+    templateSetId,
     sections: [],
+    pages: [],
     includeGeneratedCover: false,
     createdAt: ts,
     updatedAt: ts,
@@ -221,51 +230,69 @@ export async function saveIntake(id: string, event: Event, user: User): Promise<
 
 export async function runSelection(id: string, user: User): Promise<Result> {
   void user;
-  const intake = await getItem<{ answers: IntakeAnswers }>(keys.intake(id));
+  const [proposal, intake] = await Promise.all([getProposal(id), getItem<{ answers: IntakeAnswers }>(keys.intake(id))]);
   if (!intake) throw notFound('Intake');
   const errors = validateIntake(intake.answers, { requireAll: true });
-  const [rules, templates] = await Promise.all([getActiveRules(), listTemplates()]);
-  const result = selectSections(intake.answers, rules, templates);
-  return json(200, { ...result, rulesVersion: rules.version, intakeErrors: errors });
+  const [set, templates] = await Promise.all([getProposalTemplate(proposal.templateSetId || DEFAULT_TEMPLATE_SET), listTemplates()]);
+  const result = selectSections(intake.answers, set.ruleSet, templates);
+  const counts = new Map(templates.map((t) => [t.templateId, t.pageCount ?? 0]));
+  const rulePages = expandToPages(result.sections, (tid) => counts.get(tid) ?? 0);
+  const current = proposal.pages ?? [];
+  const pages = applyRuleLayout(current, rulePages);
+  return json(200, { ...result, pages, diff: layoutDiff(current, pages), templateSetId: set.templateSetId, intakeErrors: errors });
 }
 
-export async function saveSections(id: string, event: Event, user: User): Promise<Result> {
+/** Validate a client-sent layout: every page must exist in the source version it names. */
+async function checkPages(proposalId: string, raw: unknown): Promise<PageRef[]> {
+  if (!Array.isArray(raw) || raw.length > MAX_PAGES) throw badRequest(`pages must be an array (max ${MAX_PAGES})`);
+  const pages: PageRef[] = raw.map((x: Record<string, unknown>) => {
+    const src = String(x?.src ?? '');
+    const v = Number(x?.v);
+    const p = Number(x?.p);
+    if (!src || !Number.isInteger(v) || v < 1 || !Number.isInteger(p) || p < 1) throw badRequest('Each page needs src, v and p');
+    const r = typeof x.r === 'string' ? x.r.slice(0, 200) : undefined;
+    return { src, v, p, ...(r ? { r } : {}) };
+  });
+  const counts = await sourcePageCounts(proposalId, pages);
+  for (const x of pages) {
+    if (x.p > (counts.get(`${x.src}@${x.v}`) ?? 0)) throw badRequest(`${x.src} v${x.v} has no page ${x.p}`);
+  }
+  return pages;
+}
+
+export async function savePages(id: string, event: Event, user: User): Promise<Result> {
   requireRole(user, 'Editor');
   const expected = ifMatch(event);
-  const body = parseBody<{ sections?: SectionRef[]; includeGeneratedCover?: boolean }>(event);
-  if (!Array.isArray(body.sections) || body.sections.length > 200) throw badRequest('sections must be an array (max 200)');
-  const templates = new Map((await listTemplates()).map((t) => [t.templateId, t]));
-  const seen = new Set<string>();
-  const sections: SectionRef[] = [];
-  for (const s of body.sections) {
-    const t = templates.get(String(s?.templateId));
-    if (!t) throw badRequest(`Unknown or retired template ${String(s?.templateId)}`);
-    if (seen.has(t.templateId)) throw badRequest(`Template ${t.templateId} listed twice`);
-    seen.add(t.templateId);
-    const v = Number(s.templateVersion);
-    if (!Number.isInteger(v) || v < 1 || v > t.latestVersion) throw badRequest(`Bad version for ${t.templateId}`);
-    sections.push({
-      templateId: t.templateId,
-      templateVersion: v,
-      order: 0,
-      source: s.source === 'rule' ? 'rule' : 'manual',
-      ...(Array.isArray(s.ruleIds) ? { ruleIds: s.ruleIds.map(String).slice(0, 20) } : {}),
-    });
-  }
+  const body = parseBody<{ pages?: unknown; includeGeneratedCover?: boolean }>(event);
   await getProposal(id);
+  const pages = await checkPages(id, body.pages);
   try {
     await ddb.send(
       new TransactWriteCommand({
-        TransactItems: [
-          bumpMeta(id, expected, user, { sections: renumber(sections), includeGeneratedCover: Boolean(body.includeGeneratedCover) }),
-        ],
+        TransactItems: [bumpMeta(id, expected, user, { pages, includeGeneratedCover: Boolean(body.includeGeneratedCover) })],
       }),
     );
   } catch (e) {
     if (isConditionFailure(e)) await staleConflict(id);
     throw e;
   }
-  await audit(id, user, 'sections', { count: sections.length });
+  await audit(id, user, 'layout', { pages: pages.length, sources: new Set(pages.map((p) => p.src)).size });
+  return json(200, { proposal: await getProposal(id) });
+}
+
+export async function setTemplateSet(id: string, event: Event, user: User): Promise<Result> {
+  requireRole(user, 'Editor');
+  const expected = ifMatch(event);
+  const { templateSetId } = parseBody<{ templateSetId?: string }>(event);
+  const set = await getProposalTemplate(String(templateSetId ?? ''));
+  await getProposal(id);
+  try {
+    await ddb.send(new TransactWriteCommand({ TransactItems: [bumpMeta(id, expected, user, { templateSetId: set.templateSetId })] }));
+  } catch (e) {
+    if (isConditionFailure(e)) await staleConflict(id);
+    throw e;
+  }
+  await audit(id, user, 'proposal-template', { templateSetId: set.templateSetId });
   return json(200, { proposal: await getProposal(id) });
 }
 
@@ -290,12 +317,13 @@ export async function compile(id: string, event: Event, user: User): Promise<Res
   requireRole(user, 'Editor');
   const expected = ifMatch(event);
   const proposal = await getProposal(id);
-  if (!proposal.sections.length) throw badRequest('Select at least one section before compiling');
+  const pages = proposal.pages ?? [];
+  if (!pages.length) throw badRequest('Add at least one page before compiling');
   const intake = await getItem<{ answers: IntakeAnswers }>(keys.intake(id));
   const errors = validateIntake(intake?.answers ?? {}, { requireAll: true });
   if (errors.length) throw badRequest('Complete the required intake fields before compiling', errors);
-  // Make sure every referenced template version exists before freezing.
-  await Promise.all(proposal.sections.map((s) => getTemplateVersion(s.templateId, s.templateVersion)));
+  // Make sure every referenced page still exists before freezing.
+  await checkPages(id, pages);
 
   const version = proposal.currentVersion + 1;
   const ts = nowIso();
@@ -304,7 +332,9 @@ export async function compile(id: string, event: Event, user: User): Promise<Res
     proposalId: id,
     version,
     intakeSnapshot: intake?.answers ?? {},
-    sections: proposal.sections,
+    sections: [],
+    pages,
+    templateSetId: proposal.templateSetId,
     includeGeneratedCover: proposal.includeGeneratedCover,
     createdBy: user.name,
     createdAt: ts,
@@ -377,9 +407,9 @@ export async function extract(id: string, v: number, event: Event, user: User): 
   let ranges: { from: number; to: number }[] = [];
   if (Array.isArray(body.templateIds) && body.templateIds.length) {
     for (const t of body.templateIds) {
-      const sp = ver.sectionPages?.find((s) => s.templateId === t);
-      if (!sp) throw badRequest(`Section ${String(t)} is not in version ${v}`);
-      ranges.push({ from: sp.from, to: sp.to });
+      const hits = ver.sectionPages?.filter((s) => s.templateId === t) ?? [];
+      if (!hits.length) throw badRequest(`Section ${String(t)} is not in version ${v}`);
+      hits.forEach((sp) => ranges.push({ from: sp.from, to: sp.to }));
     }
   } else if (Array.isArray(body.ranges) && body.ranges.length) {
     ranges = body.ranges.slice(0, 50).map((r) => ({ from: Number(r.from), to: Number(r.to) }));

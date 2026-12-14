@@ -12,6 +12,8 @@ export const keys = {
   rules: (v: number) => ({ PK: 'RULES', SK: `VER#${pad(v)}` }),
   rulesActive: () => ({ PK: 'RULES', SK: 'ACTIVE' }),
   job: (id: string) => ({ PK: `JOB#${id}`, SK: 'META' }),
+  proposalTemplate: (id: string) => ({ PK: `PSET#${id}`, SK: 'META' }),
+  appendix: (proposalId: string, docId: string) => ({ PK: `PROP#${proposalId}`, SK: `APPX#${docId}` }),
   counter: (year: number) => ({ PK: `COUNTER#${year}`, SK: 'COUNTER' }),
 };
 
@@ -21,7 +23,11 @@ export const s3Keys = {
   intakeSnapshot: (proposalId: string, v: number) => `proposals/${proposalId}/v${pad(v)}/intake.json`,
   extract: (proposalId: string, requestId: string) => `extracts/${proposalId}/${requestId}.pdf`,
   upload: (userId: string, id: string) => `uploads/${userId}/${id}.pdf`,
+  appendix: (proposalId: string, docId: string, v: number) => `proposals/${proposalId}/appendix/${docId}/v${v}.pdf`,
 };
 
 /** Template ids are uppercase slugs like SDD-08-IGNITION. */
+/** Proposal template ids, e.g. SCADA-PV. */
+export const DEFAULT_TEMPLATE_SET = 'SCADA-PV';
+
 export const TEMPLATE_ID_RE = /^[A-Z0-9][A-Z0-9-]{1,62}$/;

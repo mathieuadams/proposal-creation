@@ -4,6 +4,8 @@
     {
       "id": "R-ALWAYS",
       "description": "Core sections in every SCADA proposal",
+      "match": "always",
+      "conditions": [],
       "when": true,
       "include": [
         "SDD-00-COVER",
@@ -24,6 +26,14 @@
     {
       "id": "R-HMI-IGN",
       "description": "Ignition HMI",
+      "match": "all",
+      "conditions": [
+        {
+          "field": "hmiPreference",
+          "op": "eq",
+          "value": "Ignition"
+        }
+      ],
       "when": {
         "==": [
           {
@@ -39,6 +49,14 @@
     {
       "id": "R-HMI-TS",
       "description": "True SCADA HMI (placeholder template)",
+      "match": "all",
+      "conditions": [
+        {
+          "field": "hmiPreference",
+          "op": "eq",
+          "value": "True SCADA"
+        }
+      ],
       "when": {
         "==": [
           {
@@ -54,6 +72,29 @@
     {
       "id": "R-PPC",
       "description": "Plant controls requested",
+      "match": "any",
+      "conditions": [
+        {
+          "field": "avr",
+          "op": "eq",
+          "value": "Yes"
+        },
+        {
+          "field": "agc",
+          "op": "eq",
+          "value": "Yes"
+        },
+        {
+          "field": "apo",
+          "op": "eq",
+          "value": "Yes"
+        },
+        {
+          "field": "ads",
+          "op": "eq",
+          "value": "Yes"
+        }
+      ],
       "when": {
         "or": [
           {
@@ -97,6 +138,18 @@
     {
       "id": "R-DEV-PV",
       "description": "PV device sheets",
+      "match": "all",
+      "conditions": [
+        {
+          "field": "siteType",
+          "op": "in",
+          "value": [
+            "PV",
+            "Hybrid",
+            "Co-located"
+          ]
+        }
+      ],
       "when": {
         "in": [
           {
@@ -116,6 +169,18 @@
     {
       "id": "R-DEV-BESS",
       "description": "BESS device sheets (placeholder template)",
+      "match": "all",
+      "conditions": [
+        {
+          "field": "siteType",
+          "op": "in",
+          "value": [
+            "BESS",
+            "Hybrid",
+            "Co-located"
+          ]
+        }
+      ],
       "when": {
         "in": [
           {
@@ -135,19 +200,37 @@
     {
       "id": "R-FNE",
       "description": "Field panels when any FNE is needed",
+      "match": "any",
+      "conditions": [
+        {
+          "field": "pvFneCount",
+          "op": "gt",
+          "value": 0
+        },
+        {
+          "field": "bessFneCount",
+          "op": "gt",
+          "value": 0
+        }
+      ],
       "when": {
-        ">": [
+        "or": [
           {
-            "+": [
+            ">": [
               {
                 "var": "pvFneCount"
               },
-              {
-                "var": "bessFneCount"
-              }
+              0
             ]
           },
-          0
+          {
+            ">": [
+              {
+                "var": "bessFneCount"
+              },
+              0
+            ]
+          }
         ]
       },
       "include": [
@@ -157,6 +240,23 @@
     {
       "id": "R-FIBER",
       "description": "Inverter fiber details for PV with FNEs",
+      "match": "all",
+      "conditions": [
+        {
+          "field": "siteType",
+          "op": "in",
+          "value": [
+            "PV",
+            "Hybrid",
+            "Co-located"
+          ]
+        },
+        {
+          "field": "pvFneCount",
+          "op": "gt",
+          "value": 0
+        }
+      ],
       "when": {
         "and": [
           {
