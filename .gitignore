@@ -1,0 +1,9 @@
+node_modules/
+dist/
+cdk.out/
+.env
+.env.*
+*.log
+coverage/
+apps/web/public/config.json
+.DS_Store
