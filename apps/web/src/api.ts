@@ -1,6 +1,9 @@
 import { APPENDIX_PREFIX } from '@proposal/shared';
 import type {
   AppendixDoc,
+  Client,
+  FeedItem,
+  Project,
   Condition,
   PageRef,
   ProposalTemplate,
@@ -72,8 +75,16 @@ export const api = {
   schema: () => call<IntakeSchema>('GET', '/intake/schema'),
   listProposals: (q: { scope?: 'mine' | 'all'; status?: string; cursor?: string }) =>
     call<{ items: Proposal[]; cursor: string | null }>('GET', `/proposals?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`),
-  createProposal: (answers: IntakeAnswers, name?: string, templateSetId?: string) =>
-    call<{ proposal: Proposal }>('POST', '/proposals', { answers, name, templateSetId }),
+  createProposal: (body: { answers: IntakeAnswers; name?: string; templateSetId?: string; clientId?: string; projectId?: string }) =>
+    call<{ proposal: Proposal }>('POST', '/proposals', body),
+  setProject: (id: string, clientId: string, projectId: string, lock: number) =>
+    call<{ proposal: Proposal }>('PUT', `/proposals/${id}/project`, { clientId, projectId }, lock),
+  clients: () => call<{ items: Client[] }>('GET', '/clients'),
+  createClient: (name: string) => call<{ client: Client }>('POST', '/clients', { name }),
+  projects: (clientId: string) => call<{ items: Project[] }>('GET', `/clients/${clientId}/projects`),
+  createProject: (clientId: string, name: string, location?: string) => call<{ project: Project }>('POST', `/clients/${clientId}/projects`, { name, location }),
+  feed: (limit = 40) => call<{ items: (FeedItem & { status?: string })[] }>('GET', `/feed?limit=${limit}`),
+  saveSchema: (fields: IntakeSchema['fields'], expectedVersion: number) => call<IntakeSchema>('PUT', '/intake/schema', { fields, expectedVersion }),
   setProposalTemplate: (id: string, templateSetId: string, lock: number) =>
     call<{ proposal: Proposal }>('PUT', `/proposals/${id}/proposal-template`, { templateSetId }, lock),
   savePages: (id: string, pages: PageRef[], includeGeneratedCover: boolean, lock: number) =>
@@ -117,7 +128,8 @@ export const api = {
   templateUploadUrl: () => call<{ uploadKey: string; url: string }>('POST', '/templates/upload-url'),
   registerTemplate: (
     body: Partial<TemplateMeta> & {
-      uploadKey: string;
+      uploadKey?: string;
+      pages?: { from: 'template' | 'upload'; v?: number; uploadKey?: string; p: number }[];
       mode?: 'new' | 'update';
       link?: { templateSetId: string; description?: string; match?: 'all' | 'any' | 'always'; conditions?: Condition[]; pages?: string };
     },

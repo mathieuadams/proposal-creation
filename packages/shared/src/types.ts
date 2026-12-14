@@ -7,6 +7,8 @@ export interface IntakeField {
   type: FieldType;
   required: boolean;
   options?: string[];
+  /** Hidden fields stay valid on old proposals but are not shown or required. */
+  hidden?: boolean;
 }
 
 export interface IntakeSchema {
@@ -153,6 +155,10 @@ export interface Proposal {
   lockVersion: number;
   /** Proposal template whose rules drive selection. */
   templateSetId: string;
+  clientId?: string;
+  clientName?: string;
+  projectId?: string;
+  projectName?: string;
   /** @deprecated superseded by `pages`; kept for proposals created before page layouts. */
   sections: SectionRef[];
   /** The proposal layout, page by page. */
@@ -193,3 +199,30 @@ export interface CompileJob {
 }
 
 export type Role = 'Viewer' | 'Editor' | 'Admin';
+
+export interface Client {
+  clientId: string;
+  name: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface Project {
+  projectId: string;
+  clientId: string;
+  name: string;
+  location?: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface FeedItem {
+  proposalId: string;
+  action: string;
+  userName: string;
+  at: string;
+  detail?: unknown;
+  number?: string;
+  name?: string;
+  clientName?: string;
+}

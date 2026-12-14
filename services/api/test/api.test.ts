@@ -41,3 +41,19 @@ describe('proposal template rules', () => {
     expect(() => normaliseRules([{ id: 'A', match: 'all', conditions: [], include: ['X'] }])).toThrow();
   });
 });
+
+import { normaliseFields } from '../src/routes/schema';
+import { intakeSchema } from '@proposal/shared';
+
+describe('intake field editor', () => {
+  it('keeps existing fields, allows new drop-downs and hiding', () => {
+    const fields = [...intakeSchema.fields.map((f) => (f.key === 'nercCip' ? { ...f, hidden: true } : f)), { section: 'project', key: 'meterBrand', label: 'Meter brand', type: 'select' as const, required: false, options: ['SEL', 'ION', 'SEL'] }];
+    const out = normaliseFields(fields, intakeSchema);
+    expect(out.find((f) => f.key === 'meterBrand')!.options).toEqual(['SEL', 'ION']);
+    expect(out.find((f) => f.key === 'nercCip')!.hidden).toBe(true);
+  });
+  it('refuses deleting a field or an empty drop-down', () => {
+    expect(() => normaliseFields(intakeSchema.fields.slice(1), intakeSchema)).toThrow();
+    expect(() => normaliseFields([...intakeSchema.fields, { section: 'project', key: 'x1', label: 'X', type: 'select', required: false, options: [] }], intakeSchema)).toThrow();
+  });
+});

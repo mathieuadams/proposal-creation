@@ -4,6 +4,8 @@ import type { IntakeAnswers, Proposal, ProposalStatus, ProposalTemplate } from '
 import { api, ApiError } from '../api';
 import { useSession } from '../App';
 import { IntakeForm } from './IntakeForm';
+import { Modal, StatusPill, useToast } from '../ui';
+import { ClientProjectPicker } from '../components/ClientProjectPicker';
 import { AssemblyBoard } from './AssemblyBoard';
 import { VersionsPanel } from './VersionsPanel';
 
@@ -29,6 +31,9 @@ export function ProposalPage() {
   const [conflict, setConflict] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sets, setSets] = useState<ProposalTemplate[]>([]);
+  const [moving, setMoving] = useState(false);
+  const [target, setTarget] = useState<{ clientId: string; projectId: string } | null>(null);
+  const toast = useToast();
 
   useEffect(() => {
     api.proposalTemplates().then((r) => setSets(r.items), () => undefined);
@@ -59,10 +64,13 @@ export function ProposalPage() {
     return () => clearInterval(t);
   }, [id]);
 
-  const handleError = useCallback((e: unknown) => {
-    if (e instanceof ApiError && e.status === 409) setConflict(e.message);
-    else setError((e as Error).message);
-  }, []);
+  const handleError = useCallback(
+    (e: unknown) => {
+      if (e instanceof ApiError && e.status === 409) setConflict(e.message);
+      else toast('error', (e as Error).message);
+    },
+    [toast],
+  );
 
   if (error && !proposal) return <div className="error">{error}</div>;
   if (!proposal) return <div className="loading">Loading proposal…</div>;
@@ -88,12 +96,41 @@ export function ProposalPage() {
     }
   }
 
+  async function move() {
+    if (!target) return;
+    try {
+      const r = await api.setProject(id, target.clientId, target.projectId, proposal!.lockVersion);
+      setProposal(r.proposal);
+      setMoving(false);
+      toast('ok', `Moved to ${r.proposal.clientName} · ${r.proposal.projectName}`);
+    } catch (e) {
+      handleError(e);
+    }
+  }
+
   return (
     <section>
-      <div className="toolbar">
+      <div className="page-head">
         <div>
-          <div className="muted">{proposal.number}</div>
-          <h1>{proposal.name}</h1>
+          <div className="crumbs">
+            <span className="mono">{proposal.number}</span>
+            <span>·</span>
+            {proposal.clientName ? (
+              <span>
+                {proposal.clientName} › {proposal.projectName}
+              </span>
+            ) : (
+              <span className="muted">No client yet</span>
+            )}
+            {canEdit && (
+              <button className="link small" onClick={() => setMoving(true)}>
+                {proposal.clientName ? 'change' : 'assign client'}
+              </button>
+            )}
+          </div>
+          <h1>
+            {proposal.name} <StatusPill status={proposal.status} />
+          </h1>
         </div>
         <div className="row">
           {viewers.length > 0 && <span className="presence">Also open by {viewers.map((v) => v.name).join(', ')}</span>}
@@ -129,6 +166,17 @@ export function ProposalPage() {
         <NavLink to="assembly">2. Pages, appendix and preview</NavLink>
         <NavLink to="versions">3. Compile, versions and export</NavLink>
       </nav>
+      {moving && (
+        <Modal title="Client and project" onClose={() => setMoving(false)}>
+          <ClientProjectPicker initialClientId={proposal.clientId} initialProjectId={proposal.projectId} onChange={(v) => setTarget(v)} />
+          <div className="row end">
+            <button onClick={() => setMoving(false)}>Cancel</button>
+            <button className="primary" disabled={!target} onClick={() => void move()}>
+              Save
+            </button>
+          </div>
+        </Modal>
+      )}
       <Routes>
         <Route path="intake" element={<IntakeForm ctx={ctx} />} />
         <Route path="assembly" element={<AssemblyBoard ctx={ctx} />} />

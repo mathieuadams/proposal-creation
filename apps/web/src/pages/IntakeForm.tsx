@@ -36,7 +36,7 @@ export function IntakeForm({ ctx }: { ctx: ProposalCtx }) {
 
   const sections = useMemo(() => {
     const m = new Map<string, IntakeField[]>();
-    for (const f of schema.fields) m.set(f.section, [...(m.get(f.section) ?? []), f]);
+    for (const f of schema.fields.filter((x) => !x.hidden)) m.set(f.section, [...(m.get(f.section) ?? []), f]);
     return [...m.entries()];
   }, [schema]);
 

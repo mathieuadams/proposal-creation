@@ -63,8 +63,8 @@ export function ProposalTemplatesPage() {
   return (
     <div className="ptemplates">
       <section className="panel">
-        <h1>Proposal templates</h1>
-        <p className="muted small">Each proposal template maps intake answers to template pages. A proposal uses one; you can switch it on the proposal page.</p>
+        <h2>Rule sets</h2>
+        <p className="muted small">Each rule set maps intake answers to template pages. A proposal uses one rule set; you can switch it on the proposal page.</p>
         <ul className="set-list">
           {sets.map((t) => (
             <li key={t.templateSetId} className={t.templateSetId === current?.templateSetId ? 'active' : ''}>
@@ -87,7 +87,7 @@ export function ProposalTemplatesPage() {
         </ul>
         {admin && (
           <div className="card">
-            <h3>New proposal template</h3>
+            <h3>New rule set</h3>
             <div className="fields">
               <div className="field">
                 <label>ID (e.g. SCADA-BESS)</label>

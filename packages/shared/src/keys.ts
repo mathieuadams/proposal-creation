@@ -13,6 +13,10 @@ export const keys = {
   rulesActive: () => ({ PK: 'RULES', SK: 'ACTIVE' }),
   job: (id: string) => ({ PK: `JOB#${id}`, SK: 'META' }),
   proposalTemplate: (id: string) => ({ PK: `PSET#${id}`, SK: 'META' }),
+  client: (id: string) => ({ PK: `CLIENT#${id}`, SK: 'META' }),
+  project: (clientId: string, projectId: string) => ({ PK: `CLIENT#${clientId}`, SK: `PROJ#${projectId}` }),
+  schema: (v: number) => ({ PK: 'SCHEMA', SK: `VER#${pad(v)}` }),
+  schemaActive: () => ({ PK: 'SCHEMA', SK: 'ACTIVE' }),
   appendix: (proposalId: string, docId: string) => ({ PK: `PROP#${proposalId}`, SK: `APPX#${docId}` }),
   counter: (year: number) => ({ PK: `COUNTER#${year}`, SK: 'COUNTER' }),
 };
