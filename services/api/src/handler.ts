@@ -1,0 +1,74 @@
+import { intakeSchema } from '@proposal/shared';
+import { getUser, type User } from './lib/auth';
+import { HttpError, json, type Event, type Result } from './lib/http';
+import * as P from './routes/proposals';
+import * as T from './routes/templates';
+
+type Handler = (event: Event, user: User, params: string[]) => Promise<Result>;
+
+const UUID = '([0-9a-f-]{36})';
+const TPL = '([A-Z0-9][A-Z0-9-]{1,62})';
+const NUM = '(\\d{1,6})';
+
+const routes: [string, RegExp, Handler][] = [
+  ['GET', /^\/me$/, async (_e, u) => json(200, u)],
+  ['GET', /^\/intake\/schema$/, async () => json(200, intakeSchema)],
+
+  ['GET', /^\/proposals$/, (e, u) => P.listProposals(e, u)],
+  ['POST', /^\/proposals$/, (e, u) => P.createProposal(e, u)],
+  ['GET', re(`/proposals/${UUID}`), (_e, u, [id]) => P.getProposalDetail(id!, u)],
+  ['POST', re(`/proposals/${UUID}/presence`), (_e, u, [id]) => P.heartbeat(id!, u)],
+  ['PUT', re(`/proposals/${UUID}/intake`), (e, u, [id]) => P.saveIntake(id!, e, u)],
+  ['POST', re(`/proposals/${UUID}/selection`), (_e, u, [id]) => P.runSelection(id!, u)],
+  ['PUT', re(`/proposals/${UUID}/sections`), (e, u, [id]) => P.saveSections(id!, e, u)],
+  ['PUT', re(`/proposals/${UUID}/status`), (e, u, [id]) => P.setStatus(id!, e, u)],
+  ['POST', re(`/proposals/${UUID}/compile`), (e, u, [id]) => P.compile(id!, e, u)],
+  ['GET', re(`/proposals/${UUID}/versions`), (_e, _u, [id]) => P.listVersions(id!)],
+  ['GET', re(`/proposals/${UUID}/audit`), (_e, _u, [id]) => P.listAudit(id!)],
+  ['GET', re(`/proposals/${UUID}/versions/${NUM}/download`), (_e, _u, [id, v]) => P.download(id!, Number(v))],
+  ['GET', re(`/proposals/${UUID}/versions/${NUM}/intake`), (_e, _u, [id, v]) => P.intakeSnapshot(id!, Number(v))],
+  ['POST', re(`/proposals/${UUID}/versions/${NUM}/extract`), (e, u, [id, v]) => P.extract(id!, Number(v), e, u)],
+  ['GET', re(`/jobs/${UUID}`), (_e, _u, [id]) => P.getJob(id!)],
+
+  ['GET', /^\/templates$/, (e, u) => T.list(e, u)],
+  ['POST', /^\/templates$/, (e, u) => T.register(e, u)],
+  ['POST', /^\/templates\/upload-url$/, (_e, u) => T.uploadUrl(u)],
+  ['GET', re(`/templates/${TPL}`), (_e, _u, [id]) => T.detail(id!)],
+  ['PATCH', re(`/templates/${TPL}`), (e, u, [id]) => T.update(id!, e, u)],
+  ['GET', re(`/templates/${TPL}/versions/${NUM}/url`), (_e, _u, [id, v]) => T.versionUrl(id!, Number(v))],
+
+  ['GET', /^\/rules$/, () => T.getRules()],
+  ['PUT', /^\/rules$/, (e, u) => T.publishRules(e, u)],
+];
+
+function re(path: string): RegExp {
+  return new RegExp(`^${path}$`);
+}
+
+/** Accepts /api/v1/..., /proposals/api/v1/... (CloudFront prefix mode) or a bare path. */
+export function normalisePath(rawPath: string): string {
+  const i = rawPath.indexOf('/api/v1/');
+  const p = i >= 0 ? rawPath.slice(i + '/api/v1'.length) : rawPath;
+  return p.length > 1 ? p.replace(/\/+$/, '') : p;
+}
+
+export async function handler(event: Event): Promise<Result> {
+  const method = event.requestContext.http.method.toUpperCase();
+  const path = normalisePath(event.rawPath);
+  try {
+    const user = getUser(event);
+    let pathMatched = false;
+    for (const [m, pattern, fn] of routes) {
+      const match = pattern.exec(path);
+      if (!match) continue;
+      pathMatched = true;
+      if (m !== method) continue;
+      return await fn(event, user, match.slice(1));
+    }
+    return json(pathMatched ? 405 : 404, { message: pathMatched ? 'Method not allowed' : 'Not found' });
+  } catch (e) {
+    if (e instanceof HttpError) return json(e.status, { message: e.message, details: e.details });
+    console.error(JSON.stringify({ level: 'error', path, method, error: (e as Error)?.stack ?? String(e) }));
+    return json(500, { message: 'Internal error', requestId: event.requestContext.requestId });
+  }
+}

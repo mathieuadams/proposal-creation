@@ -1,0 +1,12 @@
+{
+  "stage": "dev",
+  "region": "us-east-1",
+  "userPoolClientId": "xxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "cognitoDomain": "https://proposal-builder-dev.auth.us-east-1.amazoncognito.com",
+  "appUrl": "http://localhost:5173/",
+  "basePath": "/",
+  "apiBase": "https://xxxxxxxxxx.execute-api.us-east-1.amazonaws.com/api/v1",
+  "entraEnabled": false,
+  "brandName": "Proposal Builder",
+  "companyName": ""
+}
