@@ -3,12 +3,16 @@ import { getUser, type User } from './lib/auth';
 import { HttpError, json, type Event, type Result } from './lib/http';
 import * as P from './routes/proposals';
 import * as T from './routes/templates';
+import * as A from './routes/appendix';
+import * as S from './routes/proposalTemplates';
 
 type Handler = (event: Event, user: User, params: string[]) => Promise<Result>;
 
 const UUID = '([0-9a-f-]{36})';
 const TPL = '([A-Z0-9][A-Z0-9-]{1,62})';
 const NUM = '(\\d{1,6})';
+const DOC = '([a-f0-9-]{8})';
+const SET = '([A-Z0-9][A-Z0-9-]{1,40})';
 
 const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/me$/, async (_e, u) => json(200, u)],
@@ -20,7 +24,13 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', re(`/proposals/${UUID}/presence`), (_e, u, [id]) => P.heartbeat(id!, u)],
   ['PUT', re(`/proposals/${UUID}/intake`), (e, u, [id]) => P.saveIntake(id!, e, u)],
   ['POST', re(`/proposals/${UUID}/selection`), (_e, u, [id]) => P.runSelection(id!, u)],
-  ['PUT', re(`/proposals/${UUID}/sections`), (e, u, [id]) => P.saveSections(id!, e, u)],
+  ['PUT', re(`/proposals/${UUID}/pages`), (e, u, [id]) => P.savePages(id!, e, u)],
+  ['PUT', re(`/proposals/${UUID}/proposal-template`), (e, u, [id]) => P.setTemplateSet(id!, e, u)],
+  ['GET', re(`/proposals/${UUID}/appendix`), (_e, _u, [id]) => A.list(id!)],
+  ['POST', re(`/proposals/${UUID}/appendix`), (e, u, [id]) => A.create(id!, e, u)],
+  ['POST', re(`/proposals/${UUID}/appendix/upload-url`), (_e, u, [id]) => A.uploadUrl(id!, u)],
+  ['PUT', re(`/proposals/${UUID}/appendix/${DOC}`), (e, u, [id, d]) => A.update(id!, d!, e, u)],
+  ['GET', re(`/proposals/${UUID}/appendix/${DOC}/versions/${NUM}/url`), (_e, _u, [id, d, v]) => A.versionUrl(id!, d!, Number(v))],
   ['PUT', re(`/proposals/${UUID}/status`), (e, u, [id]) => P.setStatus(id!, e, u)],
   ['POST', re(`/proposals/${UUID}/compile`), (e, u, [id]) => P.compile(id!, e, u)],
   ['GET', re(`/proposals/${UUID}/versions`), (_e, _u, [id]) => P.listVersions(id!)],
@@ -36,6 +46,11 @@ const routes: [string, RegExp, Handler][] = [
   ['GET', re(`/templates/${TPL}`), (_e, _u, [id]) => T.detail(id!)],
   ['PATCH', re(`/templates/${TPL}`), (e, u, [id]) => T.update(id!, e, u)],
   ['GET', re(`/templates/${TPL}/versions/${NUM}/url`), (_e, _u, [id, v]) => T.versionUrl(id!, Number(v))],
+
+  ['GET', /^\/proposal-templates$/, () => S.list()],
+  ['POST', /^\/proposal-templates$/, (e, u) => S.create(e, u)],
+  ['GET', re(`/proposal-templates/${SET}`), (_e, _u, [id]) => S.get(id!)],
+  ['PUT', re(`/proposal-templates/${SET}`), (e, u, [id]) => S.update(id!, e, u)],
 
   ['GET', /^\/rules$/, () => T.getRules()],
   ['PUT', /^\/rules$/, (e, u) => T.publishRules(e, u)],

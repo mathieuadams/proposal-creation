@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { Proposal } from '@proposal/shared';
+import type { Proposal, ProposalTemplate } from '@proposal/shared';
 import { api } from '../api';
 import { useSession } from '../App';
 
@@ -16,6 +16,15 @@ export function ProposalList() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sets, setSets] = useState<ProposalTemplate[]>([]);
+  const [setId, setSetId] = useState('');
+
+  useEffect(() => {
+    api.proposalTemplates().then((r) => {
+      setSets(r.items);
+      setSetId((cur) => cur || r.items[0]?.templateSetId || '');
+    }, () => undefined);
+  }, []);
 
   async function load(next?: string) {
     setBusy(true);
@@ -39,7 +48,7 @@ export function ProposalList() {
   async function create() {
     setBusy(true);
     try {
-      const { proposal } = await api.createProposal({}, 'New proposal');
+      const { proposal } = await api.createProposal({}, 'New proposal', setId || undefined);
       nav(`/p/${proposal.proposalId}/intake`);
     } catch (e) {
       setError((e as Error).message);
@@ -68,9 +77,18 @@ export function ProposalList() {
             ))}
           </select>
           {me.role !== 'Viewer' && (
-            <button className="primary" onClick={() => void create()} disabled={busy}>
-              New proposal
-            </button>
+            <>
+              <select value={setId} onChange={(e) => setSetId(e.target.value)} title="Proposal template">
+                {sets.map((t) => (
+                  <option key={t.templateSetId} value={t.templateSetId}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+              <button className="primary" onClick={() => void create()} disabled={busy}>
+                New proposal
+              </button>
+            </>
           )}
         </div>
       </div>

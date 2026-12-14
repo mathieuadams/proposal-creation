@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useParams } from 'react-router-dom';
-import type { IntakeAnswers, Proposal, ProposalStatus } from '@proposal/shared';
+import type { IntakeAnswers, Proposal, ProposalStatus, ProposalTemplate } from '@proposal/shared';
 import { api, ApiError } from '../api';
 import { useSession } from '../App';
 import { IntakeForm } from './IntakeForm';
@@ -28,6 +28,11 @@ export function ProposalPage() {
   const [viewers, setViewers] = useState<{ name: string }[]>([]);
   const [conflict, setConflict] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sets, setSets] = useState<ProposalTemplate[]>([]);
+
+  useEffect(() => {
+    api.proposalTemplates().then((r) => setSets(r.items), () => undefined);
+  }, []);
 
   const reload = useCallback(async () => {
     const d = await api.getProposal(id);
@@ -74,6 +79,15 @@ export function ProposalPage() {
     }
   }
 
+  async function changeSet(templateSetId: string) {
+    try {
+      const r = await api.setProposalTemplate(id, templateSetId, proposal!.lockVersion);
+      setProposal(r.proposal);
+    } catch (e) {
+      handleError(e);
+    }
+  }
+
   return (
     <section>
       <div className="toolbar">
@@ -83,6 +97,13 @@ export function ProposalPage() {
         </div>
         <div className="row">
           {viewers.length > 0 && <span className="presence">Also open by {viewers.map((v) => v.name).join(', ')}</span>}
+          <select value={proposal.templateSetId ?? ''} disabled={!canEdit} onChange={(e) => void changeSet(e.target.value)} title="Proposal template">
+            {sets.map((t) => (
+              <option key={t.templateSetId} value={t.templateSetId}>
+                {t.name}
+              </option>
+            ))}
+          </select>
           <select value={proposal.status} disabled={me.role === 'Viewer'} onChange={(e) => void changeStatus(e.target.value as ProposalStatus)}>
             {STATUSES.map((s) => (
               <option key={s}>{s}</option>
@@ -105,7 +126,7 @@ export function ProposalPage() {
       )}
       <nav className="tabs">
         <NavLink to="intake">1. Intake</NavLink>
-        <NavLink to="assembly">2. Sections and preview</NavLink>
+        <NavLink to="assembly">2. Pages, appendix and preview</NavLink>
         <NavLink to="versions">3. Compile, versions and export</NavLink>
       </nav>
       <Routes>

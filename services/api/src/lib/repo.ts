@@ -1,7 +1,20 @@
 import { GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { defaultRules, keys, pad, type Proposal, type ProposalVersion, type RuleSet, type TemplateMeta, type TemplateVersion } from '@proposal/shared';
+import {
+  APPENDIX_PREFIX,
+  DEFAULT_TEMPLATE_SET,
+  defaultRules,
+  keys,
+  pad,
+  type AppendixDoc,
+  type Proposal,
+  type ProposalTemplate,
+  type ProposalVersion,
+  type RuleSet,
+  type TemplateMeta,
+  type TemplateVersion,
+} from '@proposal/shared';
 import { ddb, env, nowIso } from './aws';
-import { notFound } from './http';
+import { badRequest, notFound } from './http';
 import type { User } from './auth';
 
 const KEY_ATTRS = ['PK', 'SK', 'GSI1PK', 'GSI1SK', 'GSI2PK', 'GSI2SK', 'ttl'];
@@ -78,4 +91,52 @@ export async function audit(proposalId: string, user: User, action: string, deta
       Item: { ...keys.audit(proposalId, ts, user.id), action, detail, userId: user.id, userName: user.name, at: ts },
     }),
   );
+}
+
+/** A proposal template (rule set). Falls back to the built-in default set when none is stored yet. */
+export async function getProposalTemplate(id: string): Promise<ProposalTemplate> {
+  const t = await getItem<ProposalTemplate>(keys.proposalTemplate(id));
+  if (t) return t;
+  if (id === DEFAULT_TEMPLATE_SET) {
+    return {
+      templateSetId: DEFAULT_TEMPLATE_SET,
+      name: 'SCADA — PV/BESS (baseline)',
+      description: 'Built-in baseline from the Walker sample pages',
+      ruleSet: defaultRules,
+      updatedAt: '1970-01-01T00:00:00.000Z',
+      updatedBy: 'system',
+    };
+  }
+  throw notFound('Proposal template');
+}
+
+export async function listProposalTemplates(): Promise<ProposalTemplate[]> {
+  const res = await ddb.send(
+    new QueryCommand({ TableName: env.table, IndexName: 'GSI2', KeyConditionExpression: 'GSI2PK = :pk', ExpressionAttributeValues: { ':pk': 'PSET' } }),
+  );
+  const items = (res.Items ?? []).map((i) => clean<ProposalTemplate>(i));
+  if (!items.some((t) => t.templateSetId === DEFAULT_TEMPLATE_SET)) items.unshift(await getProposalTemplate(DEFAULT_TEMPLATE_SET));
+  return items;
+}
+
+/** Page count of every source version a layout uses ("src@v" -> pages). Throws 400 on unknown sources. */
+export async function sourcePageCounts(proposalId: string, refs: { src: string; v: number }[]): Promise<Map<string, number>> {
+  const uniq = new Map<string, { src: string; v: number }>();
+  for (const r of refs) uniq.set(`${r.src}@${r.v}`, r);
+  const out = new Map<string, number>();
+  await Promise.all(
+    [...uniq.entries()].map(async ([k, r]) => {
+      if (r.src.startsWith(APPENDIX_PREFIX)) {
+        const doc = await getItem<AppendixDoc & { versions?: Record<string, number> }>(keys.appendix(proposalId, r.src.slice(APPENDIX_PREFIX.length)));
+        const n = doc?.versions?.[String(r.v)];
+        if (!n) throw badRequest(`Unknown appendix document ${r.src} v${r.v}`);
+        out.set(k, n);
+      } else {
+        const tv = await getItem<TemplateVersion>(keys.templateVersion(r.src, r.v));
+        if (!tv) throw badRequest(`Unknown template ${r.src} v${r.v}`);
+        out.set(k, tv.pageCount);
+      }
+    }),
+  );
+  return out;
 }

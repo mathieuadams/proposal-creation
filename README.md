@@ -3,7 +3,10 @@
 Serverless system that turns a Project Intake checklist into an assembled proposal PDF built from a library of approved section templates.
 
 - **Intake** — the 62-field SCADA Project Intake checklist, rendered from `packages/shared/src/intake-schema.json`, with autosave.
-- **Template selection** — JSON Logic rules (`packages/shared/src/default-rules.json`) pick sections from the intake; users add, remove and reorder.
+- **Proposal templates** — named rule sets that map intake answers to template pages (whole templates or page subsets such as `SDD-07-ARCH:1-3`), edited in the app.
+- **Page layout** — drag and drop individual pages, add single pages from the library, remove pages; re-applying the form keeps hand-added pages and the appendix.
+- **Appendix** — one-off PDFs and free-form text pages (headings, bullets, bold, tables) that belong to one proposal.
+- **Uploads** — update an existing template (new version) or create a new one, optionally linked to the intake form by a rule.
 - **Preview** — any template or the combined proposal, rendered in the browser with pdf.js; each page is badged with its template and version.
 - **Combine** — instant browser merge with pdf-lib for preview; official compile on the server (SQS + Lambda) using the same merge code.
 - **Versions** — every compile freezes intake, sections and template versions into an immutable version; optimistic locking stops two people overwriting each other (HTTP 409).
@@ -82,7 +85,10 @@ For local dev set `apiBase` to the API Gateway URL (`https://<ApiDomain>/api/v1`
 | GET | `/me`, `/intake/schema`, `/rules` | Any |
 | GET / POST | `/proposals` | Any / Editor |
 | GET | `/proposals/{id}` | Any |
-| PUT | `/proposals/{id}/intake`, `/sections`, `/status` (header `If-Match: <lockVersion>`) | Editor |
+| PUT | `/proposals/{id}/intake`, `/pages`, `/status`, `/proposal-template` (header `If-Match: <lockVersion>`) | Editor |
+| GET / POST | `/proposals/{id}/appendix` (one-off PDFs and free-form text pages) | Any / Editor |
+| PUT | `/proposals/{id}/appendix/{docId}` (new version) | Editor |
+| GET / POST / PUT | `/proposal-templates`, `/proposal-templates/{id}` (mapping rules) | Any / Admin |
 | POST | `/proposals/{id}/selection` | Any |
 | POST | `/proposals/{id}/compile` (`If-Match`) → `jobId` | Editor |
 | GET | `/jobs/{jobId}` | Any |

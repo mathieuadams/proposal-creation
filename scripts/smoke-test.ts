@@ -70,16 +70,25 @@ const created = await call<P>('POST', '/proposals', { answers: walkerIntake });
 const id = created.proposal.proposalId;
 log(`created ${created.proposal.number} ${id}`);
 
-const sel = await call<{ sections: unknown[]; missing: unknown[] }>('POST', `/proposals/${id}/selection`);
+const sel = await call<{ sections: unknown[]; pages: unknown[]; missing: unknown[] }>('POST', `/proposals/${id}/selection`);
 if (sel.sections.length !== 18) throw new Error(`Expected 18 sections, got ${sel.sections.length} (missing: ${JSON.stringify(sel.missing)})`);
+if (sel.pages.length !== 76) throw new Error(`Expected 76 layout pages, got ${sel.pages.length}`);
 
-const saved = await call<P>('PUT', `/proposals/${id}/sections`, { sections: sel.sections, includeGeneratedCover: false }, { 'if-match': String(created.proposal.lockVersion) });
+// Appendix: a free-form text page appended after the template pages.
+const appx = await call<{ doc: { docId: string; version: number; pageCount: number } }>('POST', `/proposals/${id}/appendix`, {
+  kind: 'text',
+  title: 'Clarifications',
+  text: '# Clarifications\n\n- Smoke test appendix page\n\n| Item | Response |\n| --- | --- |\n| NERC CIP | Excluded |',
+});
+const layout = [...sel.pages, { src: `APPX:${appx.doc.docId}`, v: appx.doc.version, p: 1, r: 'manual' }];
+
+const saved = await call<P>('PUT', `/proposals/${id}/pages`, { pages: layout, includeGeneratedCover: false }, { 'if-match': String(created.proposal.lockVersion) });
 
 // Stale write must be rejected.
 const stale = await fetch(`${apiBase}/proposals/${id}/sections`, {
   method: 'PUT',
   headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'if-match': String(created.proposal.lockVersion) },
-  body: JSON.stringify({ sections: sel.sections }),
+  body: JSON.stringify({ pages: layout }),
 });
 if (stale.status !== 409) throw new Error(`Expected 409 on stale write, got ${stale.status}`);
 
@@ -100,9 +109,9 @@ const dl = await call<{ url: string; pageCount: number; sectionPages: { template
   `/proposals/${id}/versions/${job.version}/download`,
 );
 const pdf = await PDFDocument.load(await (await fetch(dl.url)).arrayBuffer(), { ignoreEncryption: true });
-if (pdf.getPageCount() !== 76) throw new Error(`Expected 76 pages, got ${pdf.getPageCount()}`);
+if (pdf.getPageCount() !== 77) throw new Error(`Expected 77 pages (76 + appendix), got ${pdf.getPageCount()}`);
 const ign = dl.sectionPages.find((s) => s.templateId === 'SDD-08-IGNITION');
 if (ign?.from !== 23 || ign?.to !== 42) throw new Error(`Ignition section at ${JSON.stringify(ign)}, expected 23–42`);
 
 await call('PUT', `/proposals/${id}/status`, { status: 'Archived' }, { 'if-match': String(saved.proposal.lockVersion + 1) });
-log('Smoke test passed: 76 pages, Ignition on 23–42, stale write rejected');
+log('Smoke test passed: 76 template pages + 1 appendix page, Ignition on 23–42, stale write rejected');

@@ -15,6 +15,8 @@ import { ddb, env, getObjectBytes, nowIso, presignGet, presignPut, s3 } from '..
 import { requireRole, type User } from '../lib/auth';
 import { badRequest, conflict, json, notFound, parseBody, type Event, type Result } from '../lib/http';
 import { clean, getActiveRules, getItem, getTemplateVersion, listTemplates, templateIndexAttrs } from '../lib/repo';
+import { addRule, normaliseRules } from './proposalTemplates';
+import type { Condition, SelectionRule } from '@proposal/shared';
 
 const MAX_TEMPLATE_BYTES = 100 * 1024 * 1024;
 const KINDS: TemplateKind[] = ['section', 'component'];
@@ -63,18 +65,38 @@ export async function register(event: Event, user: User): Promise<Result> {
     owningTeam?: string;
     defaultOrder?: number;
     uploadKey?: string;
+    /** "new" fails if the id exists; "update" fails if it does not. Omit to allow either. */
+    mode?: 'new' | 'update';
+    /** Optional: link the template to the intake form by adding a rule to a proposal template. */
+    link?: { templateSetId: string; description?: string; match?: 'all' | 'any' | 'always'; conditions?: Condition[]; pages?: string };
   }>(event);
   const templateId = String(b.templateId ?? '').toUpperCase();
   if (!TEMPLATE_ID_RE.test(templateId)) throw badRequest('templateId must be uppercase letters, digits and dashes (e.g. SDD-08-IGNITION)');
   if (!b.uploadKey || !b.uploadKey.startsWith(`uploads/${user.id}/`)) throw badRequest('uploadKey from /templates/upload-url is required');
 
   const existing = await getItem<TemplateMeta>(keys.template(templateId));
+  if (b.mode === 'new' && existing) throw conflict(`Template ${templateId} already exists — choose "update existing" to add a version`);
+  if (b.mode === 'update' && !existing) throw notFound(`Template ${templateId}`);
   const title = String(b.title ?? existing?.title ?? '').trim().slice(0, 200);
   if (!title) throw badRequest('title is required');
   const kind = (b.kind ?? existing?.kind ?? 'section') as TemplateKind;
   if (!KINDS.includes(kind)) throw badRequest('kind must be section or component');
   const defaultOrder = Number(b.defaultOrder ?? existing?.defaultOrder ?? 1000);
   if (!Number.isInteger(defaultOrder) || defaultOrder < 0 || defaultOrder > 999999) throw badRequest('defaultOrder must be an integer 0–999999');
+
+  // Validate the intake link before storing anything, so a bad rule does not leave a half-done upload.
+  let rule: Partial<SelectionRule> | undefined;
+  if (b.link?.templateSetId) {
+    const include = b.link.pages?.trim() ? `${templateId}:${b.link.pages.trim()}` : templateId;
+    rule = {
+      id: `R-${templateId}`.slice(0, 60),
+      description: b.link.description || `Include ${title}`,
+      match: b.link.match ?? 'all',
+      conditions: b.link.conditions ?? [],
+      include: [include],
+    };
+    normaliseRules([rule]);
+  }
 
   const bytes = await getObjectBytes(b.uploadKey);
   if (bytes.byteLength > MAX_TEMPLATE_BYTES) throw badRequest('Template PDF is larger than 100 MB');
@@ -123,7 +145,13 @@ export async function register(event: Event, user: User): Promise<Result> {
     throw e;
   }
   await s3.send(new DeleteObjectCommand({ Bucket: env.bucket, Key: b.uploadKey }));
-  return json(201, { template: meta, version: tv });
+
+  let linkedRule: SelectionRule | undefined;
+  if (rule && b.link) {
+    const set = await addRule(b.link.templateSetId, rule, user);
+    linkedRule = set.ruleSet.rules.find((x) => x.id === rule!.id);
+  }
+  return json(201, { template: meta, version: tv, linkedRule });
 }
 
 export async function update(id: string, event: Event, user: User): Promise<Result> {

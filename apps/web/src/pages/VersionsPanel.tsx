@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ProposalVersion } from '@proposal/shared';
+import { layoutDiff, type ProposalVersion } from '@proposal/shared';
 import { api } from '../api';
 import type { ProposalCtx } from './ProposalPage';
 
@@ -82,10 +82,10 @@ export function VersionsPanel({ ctx }: { ctx: ProposalCtx }) {
           <div>
             <h3>Compile</h3>
             <div className="muted small">
-              Freezes the current intake and {ctx.proposal.sections.length} sections into version {ctx.proposal.currentVersion + 1} and builds the official PDF on the server.
+              Freezes the current intake and {(ctx.proposal.pages ?? []).length}-page layout into version {ctx.proposal.currentVersion + 1} and builds the official PDF on the server.
             </div>
           </div>
-          <button className="primary" onClick={() => void compile()} disabled={!ctx.canEdit || busy || !ctx.proposal.sections.length}>
+          <button className="primary" onClick={() => void compile()} disabled={!ctx.canEdit || busy || !(ctx.proposal.pages ?? []).length}>
             Compile v{ctx.proposal.currentVersion + 1}
           </button>
         </div>
@@ -140,11 +140,8 @@ function VersionCard({
   const [range, setRange] = useState('');
   const ready = Boolean(v.compiledKey);
 
-  const prevIds = new Map(previous?.sections.map((s) => [s.templateId, s.templateVersion]) ?? []);
-  const curIds = new Map(v.sections.map((s) => [s.templateId, s.templateVersion]));
-  const added = v.sections.filter((s) => !prevIds.has(s.templateId)).map((s) => s.templateId);
-  const removed = [...prevIds.keys()].filter((t) => !curIds.has(t));
-  const changed = v.sections.filter((s) => prevIds.has(s.templateId) && prevIds.get(s.templateId) !== s.templateVersion).map((s) => s.templateId);
+  const { added, removed, changed } = layoutDiff(previous?.pages ?? [], v.pages ?? []);
+  const label = (src: string) => (src.startsWith('APPX:') ? 'an appendix document' : src);
 
   function extractRange() {
     const ranges = range
@@ -164,14 +161,14 @@ function VersionCard({
         <div>
           <h3>Version {v.version}</h3>
           <div className="muted small">
-            {new Date(v.createdAt).toLocaleString()} by {v.createdBy} · {v.sections.length} sections · {ready ? `${v.pageCount} pages` : 'compiling…'}
+            {new Date(v.createdAt).toLocaleString()} by {v.createdBy} · {(v.pages ?? []).length} layout pages · {ready ? `${v.pageCount} pages` : 'compiling…'}
           </div>
           {previous && (
             <div className="small">
-              Changes since v{previous.version}: {added.length ? `added ${added.join(', ')}; ` : ''}
-              {removed.length ? `removed ${removed.join(', ')}; ` : ''}
-              {changed.length ? `new template version for ${changed.join(', ')}` : ''}
-              {!added.length && !removed.length && !changed.length ? 'same sections (intake may differ)' : ''}
+              Changes since v{previous.version}: {added.length ? `added ${added.map(label).join(', ')}; ` : ''}
+              {removed.length ? `removed ${removed.map(label).join(', ')}; ` : ''}
+              {changed.length ? `pages or version changed in ${changed.map(label).join(', ')}` : ''}
+              {!added.length && !removed.length && !changed.length ? 'same pages (intake may differ)' : ''}
             </div>
           )}
         </div>
@@ -186,9 +183,14 @@ function VersionCard({
         <div className="row wrap">
           <select value={section} onChange={(e) => setSection(e.target.value)}>
             <option value="">Extract a section…</option>
-            {v.sectionPages?.map((s) => (
-              <option key={s.templateId} value={s.templateId}>
-                {s.templateId} (p. {s.from}–{s.to})
+            {[...new Set(v.sectionPages?.map((s) => s.templateId) ?? [])].map((id) => (
+              <option key={id} value={id}>
+                {id.startsWith('APPX:') ? 'Appendix document' : id} (p.{' '}
+                {v.sectionPages!
+                  .filter((s) => s.templateId === id)
+                  .map((s) => (s.from === s.to ? s.from : `${s.from}–${s.to}`))
+                  .join(', ')}
+                )
               </option>
             ))}
           </select>

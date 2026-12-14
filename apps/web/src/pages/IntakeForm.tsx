@@ -1,6 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { SECTION_LABELS, validateIntake, type IntakeAnswers, type IntakeField } from '@proposal/shared';
+import {
+  SECTION_LABELS,
+  evaluate,
+  normaliseIntake,
+  parseInclude,
+  selectSections,
+  validateIntake,
+  type Condition,
+  type IntakeAnswers,
+  type IntakeField,
+  type ProposalTemplate,
+  type TemplateMeta,
+} from '@proposal/shared';
 import { api } from '../api';
 import { useSession } from '../App';
 import type { ProposalCtx } from './ProposalPage';
@@ -65,6 +77,7 @@ export function IntakeForm({ ctx }: { ctx: ProposalCtx }) {
   }
 
   return (
+    <div className="intake-layout">
     <div className="intake">
       <div className="toolbar sticky">
         <span className="muted">
@@ -82,7 +95,7 @@ export function IntakeForm({ ctx }: { ctx: ProposalCtx }) {
               if (!dirty || (await save())) nav('../assembly');
             }}
           >
-            Select templates →
+            Build pages →
           </button>
         </div>
       </div>
@@ -105,6 +118,72 @@ export function IntakeForm({ ctx }: { ctx: ProposalCtx }) {
         );
       })}
     </div>
+    <FormMapping answers={draft} templateSetId={ctx.proposal.templateSetId} />
+    </div>
+  );
+}
+
+const OP_LABEL: Record<string, string> = { eq: '=', neq: '≠', in: 'is one of', gt: '>', gte: '≥', lt: '<', lte: '≤', filled: 'is filled', empty: 'is empty' };
+
+export function describeConditions(conditions: Condition[] | undefined, match: string | undefined, labelOf: (k: string) => string): string {
+  if (match === 'always' || !conditions?.length) return 'Always';
+  const parts = conditions.map((c) => {
+    const v = Array.isArray(c.value) ? c.value.join(', ') : c.value ?? '';
+    return `${labelOf(c.field)} ${OP_LABEL[c.op] ?? c.op}${c.op === 'filled' || c.op === 'empty' ? '' : ` ${String(v)}`}`;
+  });
+  return parts.join(match === 'any' ? ' OR ' : ' AND ');
+}
+
+/** Live view of which templates and pages the current answers select. */
+function FormMapping({ answers, templateSetId }: { answers: IntakeAnswers; templateSetId: string }) {
+  const { schema } = useSession();
+  const [set, setSet] = useState<ProposalTemplate | null>(null);
+  const [templates, setTemplates] = useState<TemplateMeta[]>([]);
+  useEffect(() => {
+    void api.proposalTemplate(templateSetId || 'SCADA-PV').then((r) => setSet(r.template)).catch(() => undefined);
+    void api.templates().then((r) => setTemplates(r.items)).catch(() => undefined);
+  }, [templateSetId]);
+  const labelOf = (k: string) => schema.fields.find((f) => f.key === k)?.label ?? k;
+  const data = useMemo(() => normaliseIntake(answers, schema), [answers, schema]);
+  const result = useMemo(() => (set ? selectSections(data, set.ruleSet, templates) : null), [data, set, templates]);
+  if (!set || !result) return <aside className="panel mapping">Loading mapping…</aside>;
+  const tpl = new Map(templates.map((t) => [t.templateId, t]));
+  const pages = result.sections.reduce((n, s) => n + (s.pages?.length ?? tpl.get(s.templateId)?.pageCount ?? 0), 0);
+  return (
+    <aside className="panel mapping">
+      <h3>What this form selects</h3>
+      <div className="muted small">
+        Proposal template: <strong>{set.name}</strong> · {result.sections.length} sections · {pages} pages
+      </div>
+      <ul className="rules-live">
+        {set.ruleSet.rules.map((rule) => {
+          let on = false;
+          try {
+            on = Boolean(evaluate(rule.when, data));
+          } catch {
+            on = false;
+          }
+          return (
+            <li key={rule.id} className={on ? 'on' : 'off'}>
+              <div className="small">
+                <strong>{on ? '✓' : '○'} {rule.description || rule.id}</strong>
+              </div>
+              <div className="muted small">When: {describeConditions(rule.conditions, rule.match, labelOf)}</div>
+              <div className="small">
+                Adds:{' '}
+                {rule.include
+                  .map((inc) => {
+                    const { templateId, pages: pg } = parseInclude(inc);
+                    const exists = tpl.has(templateId);
+                    return `${templateId}${pg ? ` (p. ${inc.split(':')[1]})` : ''}${exists ? '' : ' — not in library'}`;
+                  })
+                  .join(', ')}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </aside>
   );
 }
 

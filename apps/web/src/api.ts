@@ -1,4 +1,10 @@
+import { APPENDIX_PREFIX } from '@proposal/shared';
 import type {
+  AppendixDoc,
+  Condition,
+  PageRef,
+  ProposalTemplate,
+  SelectionRule,
   CompileJob,
   IntakeAnswers,
   IntakeSchema,
@@ -7,7 +13,6 @@ import type {
   ProposalVersion,
   Role,
   RuleSet,
-  SectionRef,
   SelectionResult,
   TemplateMeta,
   TemplateVersion,
@@ -67,14 +72,36 @@ export const api = {
   schema: () => call<IntakeSchema>('GET', '/intake/schema'),
   listProposals: (q: { scope?: 'mine' | 'all'; status?: string; cursor?: string }) =>
     call<{ items: Proposal[]; cursor: string | null }>('GET', `/proposals?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`),
-  createProposal: (answers: IntakeAnswers, name?: string) => call<{ proposal: Proposal }>('POST', '/proposals', { answers, name }),
+  createProposal: (answers: IntakeAnswers, name?: string, templateSetId?: string) =>
+    call<{ proposal: Proposal }>('POST', '/proposals', { answers, name, templateSetId }),
+  setProposalTemplate: (id: string, templateSetId: string, lock: number) =>
+    call<{ proposal: Proposal }>('PUT', `/proposals/${id}/proposal-template`, { templateSetId }, lock),
+  savePages: (id: string, pages: PageRef[], includeGeneratedCover: boolean, lock: number) =>
+    call<{ proposal: Proposal }>('PUT', `/proposals/${id}/pages`, { pages, includeGeneratedCover }, lock),
+  appendix: (id: string) => call<{ items: AppendixDoc[] }>('GET', `/proposals/${id}/appendix`),
+  appendixUploadUrl: (id: string) => call<{ uploadKey: string; url: string }>('POST', `/proposals/${id}/appendix/upload-url`),
+  createAppendix: (id: string, body: { kind: 'upload' | 'text'; title: string; text?: string; uploadKey?: string }) =>
+    call<{ doc: AppendixDoc }>('POST', `/proposals/${id}/appendix`, body),
+  updateAppendix: (id: string, docId: string, body: { title?: string; text?: string; uploadKey?: string; expectedVersion?: number }) =>
+    call<{ doc: AppendixDoc }>('PUT', `/proposals/${id}/appendix/${docId}`, body),
+  appendixUrl: (id: string, docId: string, v: number) => call<{ url: string; pageCount: number }>('GET', `/proposals/${id}/appendix/${docId}/versions/${v}/url`),
+  proposalTemplates: () => call<{ items: ProposalTemplate[] }>('GET', '/proposal-templates'),
+  proposalTemplate: (id: string) => call<{ template: ProposalTemplate }>('GET', `/proposal-templates/${id}`),
+  createProposalTemplate: (body: { templateSetId: string; name: string; description?: string; copyFrom?: string }) =>
+    call<{ template: ProposalTemplate }>('POST', '/proposal-templates', body),
+  updateProposalTemplate: (id: string, body: { name?: string; description?: string; rules?: SelectionRule[]; expectedUpdatedAt?: string }) =>
+    call<{ template: ProposalTemplate }>('PUT', `/proposal-templates/${id}`, body),
   getProposal: (id: string) => call<ProposalDetail>('GET', `/proposals/${id}`),
   heartbeat: (id: string) => call('POST', `/proposals/${id}/presence`),
   saveIntake: (id: string, answers: IntakeAnswers, lock: number) => call<{ proposal: Proposal; answers: IntakeAnswers }>('PUT', `/proposals/${id}/intake`, { answers }, lock),
   selection: (id: string) =>
-    call<SelectionResult & { rulesVersion: number; intakeErrors: { key: string; message: string }[] }>('POST', `/proposals/${id}/selection`),
-  saveSections: (id: string, sections: SectionRef[], includeGeneratedCover: boolean, lock: number) =>
-    call<{ proposal: Proposal }>('PUT', `/proposals/${id}/sections`, { sections, includeGeneratedCover }, lock),
+    call<
+      SelectionResult & {
+        pages: PageRef[];
+        diff: { added: string[]; removed: string[]; changed: string[] };
+        intakeErrors: { key: string; message: string }[];
+      }
+    >('POST', `/proposals/${id}/selection`),
   setStatus: (id: string, status: ProposalStatus, lock: number) => call<{ proposal: Proposal }>('PUT', `/proposals/${id}/status`, { status }, lock),
   compile: (id: string, lock: number) => call<{ jobId: string; version: number; proposal: Proposal }>('POST', `/proposals/${id}/compile`, {}, lock),
   job: (jobId: string) => call<CompileJob & { url?: string }>('GET', `/jobs/${jobId}`),
@@ -88,7 +115,13 @@ export const api = {
   template: (id: string) => call<{ template: TemplateMeta; versions: TemplateVersion[] }>('GET', `/templates/${id}`),
   templateUrl: (id: string, v: number) => call<{ url: string; sha256: string; pageCount: number }>('GET', `/templates/${id}/versions/${v}/url`),
   templateUploadUrl: () => call<{ uploadKey: string; url: string }>('POST', '/templates/upload-url'),
-  registerTemplate: (body: Partial<TemplateMeta> & { uploadKey: string }) => call<{ template: TemplateMeta }>('POST', '/templates', body),
+  registerTemplate: (
+    body: Partial<TemplateMeta> & {
+      uploadKey: string;
+      mode?: 'new' | 'update';
+      link?: { templateSetId: string; description?: string; match?: 'all' | 'any' | 'always'; conditions?: Condition[]; pages?: string };
+    },
+  ) => call<{ template: TemplateMeta; linkedRule?: SelectionRule }>('POST', '/templates', body),
   updateTemplate: (id: string, body: Partial<TemplateMeta>) => call<{ template: TemplateMeta }>('PATCH', `/templates/${id}`, body),
   rules: () => call<{ ruleSet: RuleSet }>('GET', '/rules'),
 };
@@ -145,6 +178,20 @@ export async function templateBytes(templateId: string, version: number): Promis
     bytes = new Uint8Array(await res.arrayBuffer());
     void idbPut(sha256, bytes);
   }
+  mem.set(memKey, bytes);
+  return bytes;
+}
+
+/** Bytes for any layout source: a library template or this proposal's appendix document. */
+export async function sourceBytes(proposalId: string, src: string, v: number): Promise<Uint8Array> {
+  if (!src.startsWith(APPENDIX_PREFIX)) return templateBytes(src, v);
+  const memKey = `${proposalId}/${src}@${v}`;
+  const hit = mem.get(memKey);
+  if (hit) return hit;
+  const { url } = await api.appendixUrl(proposalId, src.slice(APPENDIX_PREFIX.length), v);
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Could not download appendix ${src} v${v}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
   mem.set(memKey, bytes);
   return bytes;
 }

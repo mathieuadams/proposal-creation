@@ -23,3 +23,21 @@ describe('routing', () => {
     expect(normalisePath('/api/v1/templates/SDD-08-IGNITION/versions/1/url')).toBe('/templates/SDD-08-IGNITION/versions/1/url');
   });
 });
+
+import { normaliseRules } from '../src/routes/proposalTemplates';
+import { evaluate } from '@proposal/shared';
+
+describe('proposal template rules', () => {
+  it('rebuilds logic from editor conditions', () => {
+    const [r] = normaliseRules([
+      { id: 'R-NERC', description: 'NERC', match: 'all', conditions: [{ field: 'nercCip', op: 'eq', value: 'Yes' }], include: ['SDD-13-NERC:1-2'] },
+    ]);
+    expect(evaluate(r!.when, { nercCip: 'Yes' })).toBe(true);
+    expect(evaluate(r!.when, { nercCip: 'No' })).toBe(false);
+  });
+  it('rejects unknown fields, bad page lists and empty rules', () => {
+    expect(() => normaliseRules([{ id: 'A', match: 'all', conditions: [{ field: 'nope', op: 'eq', value: 1 }], include: ['X'] }])).toThrow();
+    expect(() => normaliseRules([{ id: 'A', match: 'always', include: ['X:3-1'] }])).toThrow();
+    expect(() => normaliseRules([{ id: 'A', match: 'all', conditions: [], include: ['X'] }])).toThrow();
+  });
+});
