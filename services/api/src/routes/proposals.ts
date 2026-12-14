@@ -23,6 +23,7 @@ import {
   type SectionRef,
 } from '@proposal/shared';
 import { ddb, env, getObjectBytes, nowIso, presignGet, s3, sqs } from '../lib/aws';
+import { resolveProject } from './clients';
 import { requireRole, type User } from '../lib/auth';
 import { badRequest, conflict, ifMatch, json, notFound, parseBody, type Event, type Result } from '../lib/http';
 import {
@@ -30,6 +31,7 @@ import {
   clean,
   getItem,
   getProposalTemplate,
+  getSchema,
   getProposal,
   getVersion,
   listTemplates,
@@ -71,18 +73,20 @@ async function nextNumber(): Promise<string> {
   return `P-${year}-${pad(Number(res.Attributes?.value ?? 1))}`;
 }
 
-function checkIntake(raw: unknown): IntakeAnswers {
+async function checkIntake(raw: unknown): Promise<IntakeAnswers> {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw badRequest('answers must be an object');
-  const errors = validateIntake(raw as IntakeAnswers);
+  const schema = await getSchema();
+  const errors = validateIntake(raw as IntakeAnswers, { schema });
   if (errors.length) throw badRequest('Intake has invalid values', errors);
-  return normaliseIntake(raw as IntakeAnswers);
+  return normaliseIntake(raw as IntakeAnswers, schema);
 }
 
 export async function createProposal(event: Event, user: User): Promise<Result> {
   requireRole(user, 'Editor');
-  const body = parseBody<{ answers?: IntakeAnswers; name?: string; templateSetId?: string }>(event);
-  const answers = checkIntake(body.answers ?? {});
+  const body = parseBody<{ answers?: IntakeAnswers; name?: string; templateSetId?: string; clientId?: string; projectId?: string }>(event);
+  const answers = await checkIntake(body.answers ?? {});
   const templateSetId = (await getProposalTemplate(String(body.templateSetId || DEFAULT_TEMPLATE_SET))).templateSetId;
+  const link = body.clientId && body.projectId ? await resolveProject(String(body.clientId), String(body.projectId)) : {};
   const id = randomUUID();
   const ts = nowIso();
   const name = String(body.name ?? answers.projectName ?? 'Untitled proposal').slice(0, 200);
@@ -96,6 +100,7 @@ export async function createProposal(event: Event, user: User): Promise<Result> 
     currentVersion: 0,
     lockVersion: 1,
     templateSetId,
+    ...link,
     sections: [],
     pages: [],
     includeGeneratedCover: false,
@@ -209,7 +214,7 @@ export async function saveIntake(id: string, event: Event, user: User): Promise<
   requireRole(user, 'Editor');
   const expected = ifMatch(event);
   const body = parseBody<{ answers?: IntakeAnswers }>(event);
-  const answers = checkIntake(body.answers ?? {});
+  const answers = await checkIntake(body.answers ?? {});
   const proposal = await getProposal(id);
   const name = typeof answers.projectName === 'string' && answers.projectName ? answers.projectName : proposal.name;
   try {
@@ -232,7 +237,7 @@ export async function runSelection(id: string, user: User): Promise<Result> {
   void user;
   const [proposal, intake] = await Promise.all([getProposal(id), getItem<{ answers: IntakeAnswers }>(keys.intake(id))]);
   if (!intake) throw notFound('Intake');
-  const errors = validateIntake(intake.answers, { requireAll: true });
+  const errors = validateIntake(intake.answers, { requireAll: true, schema: await getSchema() });
   const [set, templates] = await Promise.all([getProposalTemplate(proposal.templateSetId || DEFAULT_TEMPLATE_SET), listTemplates()]);
   const result = selectSections(intake.answers, set.ruleSet, templates);
   const counts = new Map(templates.map((t) => [t.templateId, t.pageCount ?? 0]));
@@ -320,7 +325,7 @@ export async function compile(id: string, event: Event, user: User): Promise<Res
   const pages = proposal.pages ?? [];
   if (!pages.length) throw badRequest('Add at least one page before compiling');
   const intake = await getItem<{ answers: IntakeAnswers }>(keys.intake(id));
-  const errors = validateIntake(intake?.answers ?? {}, { requireAll: true });
+  const errors = validateIntake(intake?.answers ?? {}, { requireAll: true, schema: await getSchema() });
   if (errors.length) throw badRequest('Complete the required intake fields before compiling', errors);
   // Make sure every referenced page still exists before freezing.
   await checkPages(id, pages);
@@ -436,4 +441,46 @@ export async function getJob(jobId: string): Promise<Result> {
   if (!job) throw notFound('Job');
   const url = job.status === 'done' && job.outputKey ? await presignGet(job.outputKey) : undefined;
   return json(200, { ...job, url });
+}
+
+/** Move a proposal to another client/project. */
+export async function setProject(id: string, event: Event, user: User): Promise<Result> {
+  requireRole(user, 'Editor');
+  const expected = ifMatch(event);
+  const b = parseBody<{ clientId?: string; projectId?: string }>(event);
+  const link = await resolveProject(String(b.clientId ?? ''), String(b.projectId ?? ''));
+  await getProposal(id);
+  try {
+    await ddb.send(new TransactWriteCommand({ TransactItems: [bumpMeta(id, expected, user, link)] }));
+  } catch (e) {
+    if (isConditionFailure(e)) await staleConflict(id);
+    throw e;
+  }
+  await audit(id, user, 'project', link);
+  return json(200, { proposal: await getProposal(id) });
+}
+
+/** Activity across all proposals, newest first, with proposal number/name/client attached. */
+export async function feed(event: Event): Promise<Result> {
+  const limit = Math.min(Math.max(Number(event.queryStringParameters?.limit) || 40, 1), 100);
+  const res = await ddb.send(
+    new QueryCommand({
+      TableName: env.table,
+      IndexName: 'GSI2',
+      KeyConditionExpression: 'GSI2PK = :f',
+      ExpressionAttributeValues: { ':f': 'FEED' },
+      ScanIndexForward: false,
+      Limit: limit,
+    }),
+  );
+  const items = (res.Items ?? []).map((i) => clean<{ proposalId: string; action: string; userName: string; at: string; detail?: unknown }>(i));
+  const ids = Array.from(new Set<string>(items.map((i) => String(i.proposalId ?? "")).filter(Boolean)));
+  const metas = new Map<string, Proposal | undefined>();
+  await Promise.all(ids.map(async (pid) => metas.set(pid, await getItem<Proposal>(keys.proposal(pid)))));
+  return json(200, {
+    items: items.map((i) => {
+      const p = metas.get(i.proposalId);
+      return { ...i, number: p?.number, name: p?.name, clientName: p?.clientName, status: p?.status };
+    }),
+  });
 }

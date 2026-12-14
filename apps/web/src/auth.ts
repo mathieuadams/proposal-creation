@@ -113,11 +113,12 @@ export async function handleCallback(): Promise<string | null> {
 
 let refreshing: Promise<Tokens | null> | null = null;
 
+/** ID token for API calls: it carries the user's email and groups. */
 export async function getAccessToken(): Promise<string | null> {
   const raw = store.get(TOKENS);
   if (!raw) return null;
   const t = JSON.parse(raw) as Tokens;
-  if (t.expiresAt - Date.now() > 60_000) return t.accessToken;
+  if (t.expiresAt - Date.now() > 60_000) return t.idToken;
   if (!t.refreshToken) return null;
   refreshing ??= tokenRequest(
     new URLSearchParams({ grant_type: 'refresh_token', client_id: getConfig().userPoolClientId, refresh_token: t.refreshToken }),
@@ -134,7 +135,7 @@ export async function getAccessToken(): Promise<string | null> {
     .finally(() => {
       refreshing = null;
     });
-  return (await refreshing)?.accessToken ?? null;
+  return (await refreshing)?.idToken ?? null;
 }
 
 export function isSignedIn(): boolean {

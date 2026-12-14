@@ -13,14 +13,15 @@ import {
 import { ddb, env, nowIso } from '../lib/aws';
 import { requireRole, type User } from '../lib/auth';
 import { badRequest, conflict, json, parseBody, type Event, type Result } from '../lib/http';
-import { getProposalTemplate, listProposalTemplates } from '../lib/repo';
+import { getProposalTemplate, getSchema, listProposalTemplates } from '../lib/repo';
+
+export const fieldKeys = async () => new Set((await getSchema()).fields.map((f) => f.key));
 
 const SET_ID_RE = /^[A-Z0-9][A-Z0-9-]{1,40}$/;
 const OPS: ConditionOp[] = ['eq', 'neq', 'in', 'gt', 'gte', 'lt', 'lte', 'filled', 'empty'];
-const FIELDS = new Set(intakeSchema.fields.map((f) => f.key));
 
 /** Validate rules coming from the editor and rebuild `when` from their conditions. */
-export function normaliseRules(raw: unknown): SelectionRule[] {
+export function normaliseRules(raw: unknown, fields: Set<string> = new Set(intakeSchema.fields.map((f) => f.key))): SelectionRule[] {
   if (!Array.isArray(raw) || raw.length > 500) throw badRequest('rules must be an array (max 500)');
   const ids = new Set<string>();
   return raw.map((r: Partial<SelectionRule>, i) => {
@@ -29,7 +30,7 @@ export function normaliseRules(raw: unknown): SelectionRule[] {
     ids.add(id);
     const match = r.match === 'any' || r.match === 'always' ? r.match : 'all';
     const conditions: Condition[] = (Array.isArray(r.conditions) ? r.conditions : []).map((c: Partial<Condition>) => {
-      if (!c || !FIELDS.has(String(c.field))) throw badRequest(`Rule ${id}: unknown intake field ${String(c?.field)}`);
+      if (!c || !fields.has(String(c.field))) throw badRequest(`Rule ${id}: unknown intake field ${String(c?.field)}`);
       if (!OPS.includes(c.op as ConditionOp)) throw badRequest(`Rule ${id}: unknown operator ${String(c.op)}`);
       return { field: String(c.field), op: c.op as ConditionOp, ...(c.value !== undefined ? { value: c.value } : {}) };
     });
@@ -108,7 +109,7 @@ export async function update(id: string, event: Event, user: User): Promise<Resu
     ...current,
     name: String(b.name ?? current.name).trim().slice(0, 120) || current.name,
     description: String(b.description ?? current.description ?? '').slice(0, 500),
-    ruleSet: b.rules !== undefined ? { version: current.ruleSet.version + 1, rules: normaliseRules(b.rules) } : current.ruleSet,
+    ruleSet: b.rules !== undefined ? { version: current.ruleSet.version + 1, rules: normaliseRules(b.rules, await fieldKeys()) } : current.ruleSet,
     updatedAt: nowIso(),
     updatedBy: user.name,
   };
@@ -119,7 +120,7 @@ export async function update(id: string, event: Event, user: User): Promise<Resu
 /** Append one rule to a proposal template (used by "link to intake form" on upload). */
 export async function addRule(id: string, rule: Partial<SelectionRule>, user: User): Promise<ProposalTemplate> {
   const current = await getProposalTemplate(id);
-  const [normalised] = normaliseRules([rule]);
+  const [normalised] = normaliseRules([rule], await fieldKeys());
   const rules = [...current.ruleSet.rules.filter((r) => r.id !== normalised!.id), normalised!];
   const t: ProposalTemplate = { ...current, ruleSet: { version: current.ruleSet.version + 1, rules }, updatedAt: nowIso(), updatedBy: user.name };
   await put(t, current.updatedAt);

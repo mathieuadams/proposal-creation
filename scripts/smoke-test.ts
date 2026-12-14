@@ -50,7 +50,7 @@ const auth = await idp.send(
     AuthParameters: { USERNAME: email, PASSWORD: password },
   }),
 );
-const token = auth.AuthenticationResult?.AccessToken;
+const token = auth.AuthenticationResult?.IdToken;
 if (!token) throw new Error('No access token for smoke user');
 
 const apiBase = `${o.AppUrl!.replace(/\/$/, '')}/api/v1`;

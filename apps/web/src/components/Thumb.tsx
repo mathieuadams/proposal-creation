@@ -6,20 +6,24 @@ import './PdfViewer'; // sets the pdf.js worker
 
 const docs = new Map<string, Promise<PDFDocumentProxy>>();
 
-/** One parsed pdf.js document per source version, shared by every thumbnail on the page. */
-export function getSourceDoc(proposalId: string, src: string, v: number): Promise<PDFDocumentProxy> {
-  const k = `${proposalId}|${src}@${v}`;
-  let d = docs.get(k);
+/** One parsed pdf.js document per key, shared by every thumbnail on the page. */
+export function getDoc(cacheKey: string, load: () => Promise<Uint8Array>): Promise<PDFDocumentProxy> {
+  let d = docs.get(cacheKey);
   if (!d) {
-    d = sourceBytes(proposalId, src, v).then((b) => pdfjs.getDocument({ data: b.slice() }).promise);
-    d.catch(() => docs.delete(k));
-    docs.set(k, d);
+    d = load().then((b) => pdfjs.getDocument({ data: b.slice() }).promise);
+    d.catch(() => docs.delete(cacheKey));
+    docs.set(cacheKey, d);
   }
   return d;
 }
 
-/** Lazily rendered page thumbnail. */
+/** Thumbnail of a proposal layout source (library template or appendix document). */
 export function Thumb({ proposalId, src, v, p, width = 120 }: { proposalId: string; src: string; v: number; p: number; width?: number }) {
+  return <PdfThumb cacheKey={`${proposalId}|${src}@${v}`} load={() => sourceBytes(proposalId, src, v)} p={p} width={width} />;
+}
+
+/** Lazily rendered page thumbnail of any PDF. */
+export function PdfThumb({ cacheKey, load, p, width = 120 }: { cacheKey: string; load: () => Promise<Uint8Array>; p: number; width?: number }) {
   const holder = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = useState(false);
@@ -38,7 +42,7 @@ export function Thumb({ proposalId, src, v, p, width = 120 }: { proposalId: stri
     if (!visible) return;
     let cancelled = false;
     let task: { cancel: () => void; promise: Promise<void> } | undefined;
-    getSourceDoc(proposalId, src, v)
+    getDoc(cacheKey, load)
       .then((d) => d.getPage(p))
       .then((page) => {
         if (cancelled || !canvas.current) return;
@@ -59,7 +63,8 @@ export function Thumb({ proposalId, src, v, p, width = 120 }: { proposalId: stri
       cancelled = true;
       task?.cancel();
     };
-  }, [visible, proposalId, src, v, p, width]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, cacheKey, p, width]);
 
   return (
     <div ref={holder} className="thumb" style={{ width, height }}>

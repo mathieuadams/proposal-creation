@@ -1,0 +1,422 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, FilePlus2, Replace, Save, Trash2 } from 'lucide-react';
+import { countPages, type Condition, type ProposalTemplate, type TemplateMeta, type TemplateVersion } from '@proposal/shared';
+import { api, templateBytes } from '../api';
+import { useSession } from '../App';
+import { ConditionEditor } from '../components/ConditionEditor';
+import { PdfThumb } from '../components/Thumb';
+import { Modal, Skeleton, timeAgo, useToast } from '../ui';
+
+type Item = { key: string; from: 'template'; v: number; p: number } | { key: string; from: 'upload'; fileId: string; p: number };
+type Upload = { fileId: string; name: string; uploadKey: string; bytes: Uint8Array; pageCount: number };
+
+let seq = 0;
+const nextKey = () => `k${++seq}`;
+
+export function TemplateEditor() {
+  const { templateId: routeId } = useParams();
+  const isNew = !routeId;
+  const nav = useNavigate();
+  const toast = useToast();
+  const { me } = useSession();
+  const admin = me.role === 'Admin';
+
+  const [meta, setMeta] = useState<TemplateMeta | null>(null);
+  const [versions, setVersions] = useState<TemplateVersion[]>([]);
+  const [form, setForm] = useState({ templateId: '', title: '', category: 'design', owningTeam: 'Engineering', defaultOrder: '1000', kind: 'section' });
+  const [items, setItems] = useState<Item[]>([]);
+  const [baseVersion, setBaseVersion] = useState(0);
+  const [uploads, setUploads] = useState<Map<string, Upload>>(new Map());
+  const [selected, setSelected] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [picker, setPicker] = useState<{ upload: Upload; mode: 'insert' | 'replace'; chosen: Set<number> } | null>(null);
+  const [sets, setSets] = useState<ProposalTemplate[]>([]);
+  const [linkOn, setLinkOn] = useState(false);
+  const [link, setLink] = useState<{ templateSetId: string; match: 'all' | 'any' | 'always'; conditions: Condition[]; pages: string }>({
+    templateSetId: '',
+    match: 'all',
+    conditions: [],
+    pages: '',
+  });
+  const dragKey = useRef<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const pendingMode = useRef<'insert' | 'replace'>('insert');
+
+  function loadVersion(v: number, pageCount: number) {
+    setItems(Array.from({ length: pageCount }, (_, i) => ({ key: nextKey(), from: 'template' as const, v, p: i + 1 })));
+    setBaseVersion(v);
+    setSelected(null);
+    setDirty(false);
+  }
+
+  useEffect(() => {
+    api.proposalTemplates().then((r) => {
+      setSets(r.items);
+      setLink((l) => ({ ...l, templateSetId: l.templateSetId || r.items[0]?.templateSetId || '' }));
+    }, () => undefined);
+    if (isNew) return;
+    api.template(routeId!).then(
+      (r) => {
+        setMeta(r.template);
+        setVersions(r.versions);
+        setForm({
+          templateId: r.template.templateId,
+          title: r.template.title,
+          category: r.template.category,
+          owningTeam: r.template.owningTeam ?? 'Engineering',
+          defaultOrder: String(r.template.defaultOrder),
+          kind: r.template.kind,
+        });
+        const latest = r.versions.find((x) => x.version === r.template.latestVersion);
+        loadVersion(r.template.latestVersion, latest?.pageCount ?? r.template.pageCount ?? 0);
+      },
+      (e: Error) => toast('error', e.message),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeId]);
+
+  const thumbFor = (it: Item, width: number) =>
+    it.from === 'template' ? (
+      <PdfThumb cacheKey={`tpl|${routeId}@${it.v}`} load={() => templateBytes(routeId!, it.v)} p={it.p} width={width} />
+    ) : (
+      <PdfThumb cacheKey={`up|${it.fileId}`} load={async () => uploads.get(it.fileId)!.bytes} p={it.p} width={width} />
+    );
+
+  function change(next: Item[]) {
+    setItems(next);
+    setDirty(true);
+  }
+
+  async function onFile(file: File) {
+    setBusy(`Reading ${file.name}…`);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const pageCount = await countPages(bytes);
+      const { uploadKey, url } = await api.templateUploadUrl();
+      const put = await fetch(url, { method: 'PUT', body: bytes, headers: { 'content-type': 'application/pdf' } });
+      if (!put.ok) throw new Error(`Upload failed (${put.status})`);
+      const up: Upload = { fileId: nextKey(), name: file.name, uploadKey, bytes, pageCount };
+      setUploads((m) => new Map(m).set(up.fileId, up));
+      const all = new Set(Array.from({ length: pageCount }, (_, i) => i + 1));
+      if (pendingMode.current === 'replace') setPicker({ upload: up, mode: 'replace', chosen: new Set([1]) });
+      else if (pageCount === 1 && items.length > 0) insert(up, [1]);
+      else if (items.length === 0) insert(up, [...all]);
+      else setPicker({ upload: up, mode: 'insert', chosen: all });
+    } catch (e) {
+      toast('error', (e as Error).message.includes('PDF') ? (e as Error).message : `Could not read ${file.name} as a PDF`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function insert(up: Upload, pages: number[], replaceKey?: string) {
+    const newItems: Item[] = pages.map((p) => ({ key: nextKey(), from: 'upload', fileId: up.fileId, p }));
+    const at = replaceKey ?? selected;
+    const idx = at ? items.findIndex((x) => x.key === at) : -1;
+    if (replaceKey && idx >= 0) change([...items.slice(0, idx), ...newItems, ...items.slice(idx + 1)]);
+    else if (idx >= 0) change([...items.slice(0, idx + 1), ...newItems, ...items.slice(idx + 1)]);
+    else change([...items, ...newItems]);
+    toast('ok', replaceKey ? 'Page replaced — save to publish a new version' : `${pages.length} page(s) added — save to publish`);
+  }
+
+  function choose(mode: 'insert' | 'replace') {
+    pendingMode.current = mode;
+    fileInput.current?.click();
+  }
+
+  function onDrop(targetKey: string) {
+    const k = dragKey.current;
+    dragKey.current = null;
+    if (!k || k === targetKey) return;
+    const from = items.findIndex((x) => x.key === k);
+    const to = items.findIndex((x) => x.key === targetKey);
+    const next = [...items];
+    const [it] = next.splice(from, 1);
+    next.splice(to, 0, it!);
+    change(next);
+  }
+
+  async function save() {
+    const templateId = form.templateId.trim().toUpperCase();
+    if (!items.length) return toast('error', 'A template needs at least one page');
+    setBusy('Publishing new version…');
+    try {
+      const r = await api.registerTemplate({
+        mode: isNew ? 'new' : 'update',
+        templateId,
+        title: form.title,
+        category: form.category,
+        owningTeam: form.owningTeam,
+        kind: form.kind as TemplateMeta['kind'],
+        defaultOrder: Number(form.defaultOrder),
+        pages: items.map((it) =>
+          it.from === 'template' ? { from: 'template' as const, v: it.v, p: it.p } : { from: 'upload' as const, uploadKey: uploads.get(it.fileId)!.uploadKey, p: it.p },
+        ),
+        ...(linkOn && link.templateSetId ? { link: { templateSetId: link.templateSetId, match: link.match, conditions: link.conditions, pages: link.pages } } : {}),
+      });
+      toast('ok', `${r.template.templateId} v${r.template.latestVersion} published (${r.template.pageCount} pages)${r.linkedRule ? ` · rule ${r.linkedRule.id} added` : ''}`);
+      setDirty(false);
+      setUploads(new Map());
+      if (isNew) nav(`/templates/${r.template.templateId}`, { replace: true });
+      else {
+        const d = await api.template(templateId);
+        setMeta(d.template);
+        setVersions(d.versions);
+        loadVersion(d.template.latestVersion, d.template.pageCount ?? 0);
+      }
+    } catch (e) {
+      toast('error', (e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function saveDetails() {
+    if (!meta) return;
+    try {
+      const r = await api.updateTemplate(meta.templateId, { title: form.title, category: form.category, defaultOrder: Number(form.defaultOrder) });
+      setMeta(r.template);
+      toast('ok', 'Details saved');
+    } catch (e) {
+      toast('error', (e as Error).message);
+    }
+  }
+
+  async function toggleRetired() {
+    if (!meta) return;
+    const r = await api.updateTemplate(meta.templateId, { status: meta.status === 'retired' ? 'active' : 'retired' });
+    setMeta(r.template);
+    toast('ok', r.template.status === 'retired' ? 'Retired — no longer offered in new proposals' : 'Restored');
+  }
+
+  const sel = useMemo(() => items.find((x) => x.key === selected) ?? null, [items, selected]);
+  if (!isNew && !meta) return <Skeleton rows={10} />;
+
+  return (
+    <section>
+      <header className="page-head">
+        <div>
+          <button className="link small" onClick={() => nav('/templates')}>
+            <ArrowLeft size={14} /> Template library
+          </button>
+          <h1>{isNew ? 'New template' : `${meta!.templateId} — ${meta!.title}`}</h1>
+          {!isNew && (
+            <p className="muted small">
+              Latest v{meta!.latestVersion} · {meta!.pageCount} pages · {meta!.status}
+            </p>
+          )}
+        </div>
+        {admin && (
+          <div className="row">
+            {!isNew && <button onClick={() => void toggleRetired()}>{meta!.status === 'retired' ? 'Restore' : 'Retire'}</button>}
+            <button className="primary lg" disabled={!!busy || (!isNew && !dirty) || !form.title || !form.templateId} onClick={() => void save()}>
+              <Save size={16} /> {isNew ? 'Create template' : `Publish v${(meta?.latestVersion ?? 0) + 1}`}
+            </button>
+          </div>
+        )}
+      </header>
+
+      <div className="editor-grid">
+        <div className="card">
+          <div className="row between wrap">
+            <h3>
+              Pages <span className="muted">({items.length})</span> {dirty && <span className="badge warn">unsaved</span>}
+            </h3>
+            {admin && (
+              <div className="row wrap">
+                <button onClick={() => choose('insert')} disabled={!!busy}>
+                  <FilePlus2 size={16} /> {selected ? 'Insert PDF pages after selected' : 'Add PDF pages'}
+                </button>
+                <button onClick={() => choose('replace')} disabled={!selected || !!busy}>
+                  <Replace size={16} /> Replace selected page
+                </button>
+                <button onClick={() => selected && change(items.filter((x) => x.key !== selected))} disabled={!selected}>
+                  <Trash2 size={16} /> Remove
+                </button>
+              </div>
+            )}
+            <input
+              ref={fileInput}
+              type="file"
+              accept="application/pdf"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void onFile(f);
+                e.target.value = '';
+              }}
+            />
+          </div>
+          {busy && <div className="muted small">{busy}</div>}
+          {!isNew && versions.length > 1 && (
+            <div className="row small">
+              Start from version:
+              <select
+                value={baseVersion}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (dirty && !confirm('Discard unsaved page changes?')) return;
+                  loadVersion(v, versions.find((x) => x.version === v)?.pageCount ?? 0);
+                }}
+              >
+                {versions.map((v) => (
+                  <option key={v.version} value={v.version}>
+                    v{v.version} · {v.pageCount} p · {timeAgo(v.createdAt)} by {v.uploadedBy}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="page-wall">
+            {items.map((it, i) => (
+              <div
+                key={it.key}
+                className={`page-card ${selected === it.key ? 'selected' : ''} ${it.from === 'upload' ? 'new' : ''}`}
+                draggable={admin}
+                onDragStart={() => (dragKey.current = it.key)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => onDrop(it.key)}
+                onClick={() => setSelected(selected === it.key ? null : it.key)}
+              >
+                {thumbFor(it, 110)}
+                <div className="row between xsmall">
+                  <span>#{i + 1}</span>
+                  <span className="muted">{it.from === 'template' ? `v${it.v} p.${it.p}` : `new p.${it.p}`}</span>
+                </div>
+              </div>
+            ))}
+            {!items.length && (
+              <button className="drop-zone" onClick={() => choose('insert')} disabled={!admin}>
+                <FilePlus2 size={22} />
+                Upload a PDF to start this template
+              </button>
+            )}
+          </div>
+        </div>
+
+        <aside className="stack">
+          <div className="card">
+            <h3>Details</h3>
+            <div className="fields one">
+              {isNew && (
+                <div className="field">
+                  <label>Template ID (e.g. SDD-13-NERC-CIP)</label>
+                  <input value={form.templateId} onChange={(e) => setForm({ ...form, templateId: e.target.value.toUpperCase() })} />
+                </div>
+              )}
+              <div className="field">
+                <label>Title</label>
+                <input value={form.title} disabled={!admin} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Category</label>
+                <input value={form.category} disabled={!admin} onChange={(e) => setForm({ ...form, category: e.target.value })} list="cats" />
+                <datalist id="cats">
+                  {['design', 'drawing', 'control narrative', 'HMI', 'spare parts', 'BOM', 'commercial'].map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              </div>
+              <div className="field">
+                <label>Position in proposals (lower = earlier)</label>
+                <input value={form.defaultOrder} disabled={!admin} onChange={(e) => setForm({ ...form, defaultOrder: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Owning team</label>
+                <input value={form.owningTeam} disabled={!admin || !isNew} onChange={(e) => setForm({ ...form, owningTeam: e.target.value })} />
+              </div>
+            </div>
+            {admin && !isNew && (
+              <button className="small" onClick={() => void saveDetails()}>
+                Save details only
+              </button>
+            )}
+          </div>
+
+          {admin && (
+            <div className="card">
+              <label className="check">
+                <input type="checkbox" checked={linkOn} onChange={(e) => setLinkOn(e.target.checked)} /> Link to the intake form when publishing
+              </label>
+              {linkOn && (
+                <>
+                  <div className="fields one">
+                    <div className="field">
+                      <label>Rule set</label>
+                      <select value={link.templateSetId} onChange={(e) => setLink({ ...link, templateSetId: e.target.value })}>
+                        {sets.map((t) => (
+                          <option key={t.templateSetId} value={t.templateSetId}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label>Include</label>
+                      <select value={link.match} onChange={(e) => setLink({ ...link, match: e.target.value as 'all' | 'any' | 'always' })}>
+                        <option value="all">When ALL conditions match</option>
+                        <option value="any">When ANY condition matches</option>
+                        <option value="always">Always</option>
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label>Only these pages (optional, e.g. 1-3,6)</label>
+                      <input value={link.pages} onChange={(e) => setLink({ ...link, pages: e.target.value })} />
+                    </div>
+                  </div>
+                  {link.match !== 'always' && <ConditionEditor value={link.conditions} onChange={(c) => setLink({ ...link, conditions: c })} />}
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="card">
+            <h3>Selected page</h3>
+            {sel ? thumbFor(sel, 300) : <p className="muted small">Click a page to see it larger. Drag pages to reorder.</p>}
+          </div>
+        </aside>
+      </div>
+
+      {picker && (
+        <Modal title={picker.mode === 'replace' ? `Replace with a page from ${picker.upload.name}` : `Pages to add from ${picker.upload.name}`} onClose={() => setPicker(null)} wide>
+          <div className="page-wall">
+            {Array.from({ length: picker.upload.pageCount }, (_, i) => i + 1).map((p) => {
+              const on = picker.chosen.has(p);
+              return (
+                <div
+                  key={p}
+                  className={`page-card ${on ? 'selected' : ''}`}
+                  onClick={() => {
+                    const next = new Set(picker.mode === 'replace' ? [] : picker.chosen);
+                    if (on && picker.mode !== 'replace') next.delete(p);
+                    else next.add(p);
+                    setPicker({ ...picker, chosen: next });
+                  }}
+                >
+                  <PdfThumb cacheKey={`up|${picker.upload.fileId}`} load={async () => picker.upload.bytes} p={p} width={110} />
+                  <div className="xsmall">p.{p}</div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="row end">
+            <button onClick={() => setPicker(null)}>Cancel</button>
+            <button
+              className="primary"
+              disabled={!picker.chosen.size}
+              onClick={() => {
+                const pages = [...picker.chosen].sort((a, b) => a - b);
+                insert(picker.upload, pages, picker.mode === 'replace' ? selected ?? undefined : undefined);
+                setPicker(null);
+              }}
+            >
+              {picker.mode === 'replace' ? 'Replace page' : `Add ${picker.chosen.size} page(s)`}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </section>
+  );
+}

@@ -1,10 +1,11 @@
-import { intakeSchema } from '@proposal/shared';
 import { getUser, type User } from './lib/auth';
 import { HttpError, json, type Event, type Result } from './lib/http';
 import * as P from './routes/proposals';
 import * as T from './routes/templates';
 import * as A from './routes/appendix';
 import * as S from './routes/proposalTemplates';
+import * as C from './routes/clients';
+import * as F from './routes/schema';
 
 type Handler = (event: Event, user: User, params: string[]) => Promise<Result>;
 
@@ -16,7 +17,13 @@ const SET = '([A-Z0-9][A-Z0-9-]{1,40})';
 
 const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/me$/, async (_e, u) => json(200, u)],
-  ['GET', /^\/intake\/schema$/, async () => json(200, intakeSchema)],
+  ['GET', /^\/intake\/schema$/, () => F.get()],
+  ['PUT', /^\/intake\/schema$/, (e, u) => F.put(e, u)],
+  ['GET', /^\/feed$/, (e) => P.feed(e)],
+  ['GET', /^\/clients$/, () => C.list()],
+  ['POST', /^\/clients$/, (e, u) => C.create(e, u)],
+  ['GET', re(`/clients/${DOC}/projects`), (_e, _u, [cid]) => C.projects(cid!)],
+  ['POST', re(`/clients/${DOC}/projects`), (e, u, [cid]) => C.createProject(cid!, e, u)],
 
   ['GET', /^\/proposals$/, (e, u) => P.listProposals(e, u)],
   ['POST', /^\/proposals$/, (e, u) => P.createProposal(e, u)],
@@ -25,6 +32,7 @@ const routes: [string, RegExp, Handler][] = [
   ['PUT', re(`/proposals/${UUID}/intake`), (e, u, [id]) => P.saveIntake(id!, e, u)],
   ['POST', re(`/proposals/${UUID}/selection`), (_e, u, [id]) => P.runSelection(id!, u)],
   ['PUT', re(`/proposals/${UUID}/pages`), (e, u, [id]) => P.savePages(id!, e, u)],
+  ['PUT', re(`/proposals/${UUID}/project`), (e, u, [id]) => P.setProject(id!, e, u)],
   ['PUT', re(`/proposals/${UUID}/proposal-template`), (e, u, [id]) => P.setTemplateSet(id!, e, u)],
   ['GET', re(`/proposals/${UUID}/appendix`), (_e, _u, [id]) => A.list(id!)],
   ['POST', re(`/proposals/${UUID}/appendix`), (e, u, [id]) => A.create(id!, e, u)],

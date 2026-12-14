@@ -3,6 +3,7 @@ import { DeleteObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   countPages,
+  mergePages,
   keys,
   s3Keys,
   TEMPLATE_ID_RE,
@@ -15,7 +16,7 @@ import { ddb, env, getObjectBytes, nowIso, presignGet, presignPut, s3 } from '..
 import { requireRole, type User } from '../lib/auth';
 import { badRequest, conflict, json, notFound, parseBody, type Event, type Result } from '../lib/http';
 import { clean, getActiveRules, getItem, getTemplateVersion, listTemplates, templateIndexAttrs } from '../lib/repo';
-import { addRule, normaliseRules } from './proposalTemplates';
+import { addRule, fieldKeys, normaliseRules } from './proposalTemplates';
 import type { Condition, SelectionRule } from '@proposal/shared';
 
 const MAX_TEMPLATE_BYTES = 100 * 1024 * 1024;
@@ -65,6 +66,11 @@ export async function register(event: Event, user: User): Promise<Result> {
     owningTeam?: string;
     defaultOrder?: number;
     uploadKey?: string;
+    /**
+     * Page editor: build the new version page by page from earlier versions of this template
+     * ({ from: "template", v, p }) and uploaded PDFs ({ from: "upload", uploadKey, p }). Replaces uploadKey.
+     */
+    pages?: { from: 'template' | 'upload'; v?: number; uploadKey?: string; p: number }[];
     /** "new" fails if the id exists; "update" fails if it does not. Omit to allow either. */
     mode?: 'new' | 'update';
     /** Optional: link the template to the intake form by adding a rule to a proposal template. */
@@ -72,7 +78,14 @@ export async function register(event: Event, user: User): Promise<Result> {
   }>(event);
   const templateId = String(b.templateId ?? '').toUpperCase();
   if (!TEMPLATE_ID_RE.test(templateId)) throw badRequest('templateId must be uppercase letters, digits and dashes (e.g. SDD-08-IGNITION)');
-  if (!b.uploadKey || !b.uploadKey.startsWith(`uploads/${user.id}/`)) throw badRequest('uploadKey from /templates/upload-url is required');
+  const composed = Array.isArray(b.pages) && b.pages.length > 0;
+  const uploadKeys = new Set<string>();
+  if (composed) {
+    if (b.pages!.length > 2000) throw badRequest('Too many pages (2000 max)');
+    for (const pg of b.pages!) if (pg.from === 'upload') uploadKeys.add(String(pg.uploadKey ?? ''));
+  } else if (b.uploadKey) uploadKeys.add(b.uploadKey);
+  else throw badRequest('Provide uploadKey (whole PDF) or pages (page editor)');
+  for (const k of uploadKeys) if (!k.startsWith(`uploads/${user.id}/`)) throw badRequest('Upload keys must come from /templates/upload-url');
 
   const existing = await getItem<TemplateMeta>(keys.template(templateId));
   if (b.mode === 'new' && existing) throw conflict(`Template ${templateId} already exists — choose "update existing" to add a version`);
@@ -95,10 +108,36 @@ export async function register(event: Event, user: User): Promise<Result> {
       conditions: b.link.conditions ?? [],
       include: [include],
     };
-    normaliseRules([rule]);
+    normaliseRules([rule], await fieldKeys());
   }
 
-  const bytes = await getObjectBytes(b.uploadKey);
+  let bytes: Uint8Array;
+  if (composed) {
+    const sources = new Map<string, Uint8Array>();
+    const layout = b.pages!.map((pg) => {
+      const p = Number(pg.p);
+      if (pg.from === 'template') {
+        const v = Number(pg.v);
+        if (!existing || !Number.isInteger(v) || v < 1 || v > existing.latestVersion) throw badRequest(`Unknown version ${String(pg.v)} of ${templateId}`);
+        return { src: `T`, v, p };
+      }
+      return { src: `U:${String(pg.uploadKey)}`, v: 0, p };
+    });
+    try {
+      for (const k of new Set(layout.map((x) => `${x.src}@${x.v}`))) {
+        const at = k.lastIndexOf('@');
+        const src = k.slice(0, at);
+        const v = Number(k.slice(at + 1));
+        sources.set(k, src === 'T' ? await getObjectBytes((await getTemplateVersion(templateId, v)).s3Key) : await getObjectBytes(src.slice(2)));
+      }
+      bytes = (await mergePages(sources, layout, { title })).bytes;
+    } catch (e) {
+      if (e instanceof RangeError) throw badRequest(e.message);
+      throw e;
+    }
+  } else {
+    bytes = await getObjectBytes(b.uploadKey!);
+  }
   if (bytes.byteLength > MAX_TEMPLATE_BYTES) throw badRequest('Template PDF is larger than 100 MB');
   let pageCount: number;
   try {
@@ -144,7 +183,7 @@ export async function register(event: Event, user: User): Promise<Result> {
     if ((e as { name?: string }).name === 'TransactionCanceledException') throw conflict('Someone else published a version of this template at the same time; try again');
     throw e;
   }
-  await s3.send(new DeleteObjectCommand({ Bucket: env.bucket, Key: b.uploadKey }));
+  await Promise.all([...uploadKeys].map((Key) => s3.send(new DeleteObjectCommand({ Bucket: env.bucket, Key })).catch(() => undefined)));
 
   let linkedRule: SelectionRule | undefined;
   if (rule && b.link) {

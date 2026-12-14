@@ -31,7 +31,7 @@ export function validateIntake(answers: IntakeAnswers, opts: { requireAll?: bool
     const v = answers[f.key];
     const empty = v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
     if (empty) {
-      if (opts.requireAll && f.required) errors.push({ key: f.key, message: `${f.label} is required` });
+      if (opts.requireAll && f.required && !f.hidden) errors.push({ key: f.key, message: `${f.label} is required` });
       continue;
     }
     switch (f.type) {

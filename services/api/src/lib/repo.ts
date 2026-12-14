@@ -3,9 +3,11 @@ import {
   APPENDIX_PREFIX,
   DEFAULT_TEMPLATE_SET,
   defaultRules,
+  intakeSchema,
   keys,
   pad,
   type AppendixDoc,
+  type IntakeSchema,
   type Proposal,
   type ProposalTemplate,
   type ProposalVersion,
@@ -88,7 +90,8 @@ export async function audit(proposalId: string, user: User, action: string, deta
   await ddb.send(
     new PutCommand({
       TableName: env.table,
-      Item: { ...keys.audit(proposalId, ts, user.id), action, detail, userId: user.id, userName: user.name, at: ts },
+      // GSI2 "FEED" gives one time-ordered activity feed across all proposals.
+      Item: { ...keys.audit(proposalId, ts, user.id), GSI2PK: 'FEED', GSI2SK: ts, proposalId, action, detail, userId: user.id, userName: user.name, at: ts },
     }),
   );
 }
@@ -139,4 +142,16 @@ export async function sourcePageCounts(proposalId: string, refs: { src: string; 
     }),
   );
   return out;
+}
+
+let schemaCache: { at: number; schema: IntakeSchema } | undefined;
+
+/** The active intake schema (editable in the app); falls back to the built-in checklist. Cached 30 s per container. */
+export async function getSchema(fresh = false): Promise<IntakeSchema> {
+  if (!fresh && schemaCache && Date.now() - schemaCache.at < 30_000) return schemaCache.schema;
+  const active = await getItem<{ version: number }>(keys.schemaActive());
+  const stored = active ? await getItem<{ schema: IntakeSchema }>(keys.schema(active.version)) : undefined;
+  const schema = stored?.schema ?? intakeSchema;
+  schemaCache = { at: Date.now(), schema };
+  return schema;
 }
