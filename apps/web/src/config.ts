@@ -7,6 +7,10 @@ export interface AppConfig {
   basePath: string;
   apiBase: string;
   entraEnabled: boolean;
+  /** Product name shown in the header and sign-in page (white-label). */
+  brandName: string;
+  /** Customer company name, printed on generated cover pages. Optional. */
+  companyName?: string;
 }
 
 let config: AppConfig | undefined;
@@ -16,7 +20,7 @@ export async function loadConfig(): Promise<AppConfig> {
   if (config) return config;
   const res = await fetch(`${import.meta.env.BASE_URL}config.json`, { cache: 'no-store' });
   if (!res.ok) throw new Error('config.json is missing. For local dev, copy public/config.example.json to public/config.json.');
-  config = (await res.json()) as AppConfig;
+  config = { brandName: 'Proposal Builder', ...((await res.json()) as Partial<AppConfig>) } as AppConfig;
   return config;
 }
 

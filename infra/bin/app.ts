@@ -20,8 +20,10 @@ new ProposalStack(app, stackName, {
   cloudFrontDistributionId: ctx('CF_DISTRIBUTION_ID', 'E000000000000'),
   webOrigin: ctx('WEB_ORIGIN', 'https://example.cloudfront.net'),
   basePath: ctx('WEB_BASE_PATH', '/'),
-  cognitoDomainPrefix: ctx('COGNITO_DOMAIN_PREFIX', `trimark-proposals-${stage}`),
+  cognitoDomainPrefix: ctx('COGNITO_DOMAIN_PREFIX', `proposal-builder-${stage}`),
   entraMetadataUrl: ctx('ENTRA_METADATA_URL') || undefined,
+  companyName: ctx('COMPANY_NAME'),
+  brandName: ctx('BRAND_NAME', 'Proposal Builder'),
 });
 
 new GithubOidcStack(app, 'ProposalGithubOidc', {

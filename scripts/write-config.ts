@@ -13,6 +13,8 @@ const config = {
   basePath: o.BasePath,
   apiBase: `${o.BasePath}api/v1`,
   entraEnabled: o.EntraEnabled === 'true',
+  brandName: o.BrandName ?? 'Proposal Builder',
+  companyName: o.CompanyName && o.CompanyName !== '-' ? o.CompanyName : undefined,
 };
 const target = process.argv[2] ?? join('apps', 'web', 'dist', 'config.json');
 writeFileSync(target, JSON.stringify(config, null, 2));

@@ -3,6 +3,7 @@ import { makeCoverPage, mergeSections, renumber, type SectionRef, type TemplateM
 import { api, templateBytes } from '../api';
 import { PdfViewer, type PageLabel, type PdfViewerHandle } from '../components/PdfViewer';
 import type { ProposalCtx } from './ProposalPage';
+import { getConfig } from '../config';
 
 /** Above this size the browser preview is skipped in favour of a server compile. */
 const BROWSER_MERGE_LIMIT = 150 * 1024 * 1024;
@@ -80,7 +81,12 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
         return;
       }
       const cover = includeCover
-        ? await makeCoverPage(ctx.answers, { number: ctx.proposal.number, version: ctx.proposal.currentVersion + 1, date: new Date().toISOString().slice(0, 10) })
+        ? await makeCoverPage(ctx.answers, {
+            number: ctx.proposal.number,
+            version: ctx.proposal.currentVersion + 1,
+            date: new Date().toISOString().slice(0, 10),
+            companyName: getConfig().companyName,
+          })
         : undefined;
       const out = await mergeSections(inputs, { cover });
       setPreview({

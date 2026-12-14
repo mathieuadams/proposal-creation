@@ -81,6 +81,7 @@ export async function compileVersion(msg: Message): Promise<void> {
       number: p?.number ?? '',
       version: msg.version,
       date: new Date().toISOString().slice(0, 10),
+      companyName: process.env.COMPANY_NAME || undefined,
     });
   }
   const out = await mergeSections(inputs, { cover, title: String(ver.intakeSnapshot.projectName ?? 'Proposal') });

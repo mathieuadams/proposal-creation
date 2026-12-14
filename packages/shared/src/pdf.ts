@@ -19,7 +19,7 @@ export interface MergeOutput {
 export async function mergeSections(inputs: MergeInput[], opts: { cover?: Uint8Array; title?: string } = {}): Promise<MergeOutput> {
   const out = await PDFDocument.create();
   if (opts.title) out.setTitle(opts.title);
-  out.setProducer('Trimark proposal system');
+  out.setProducer('Proposal Builder');
   const sectionPages: MergeOutput['sectionPages'] = [];
   const all: MergeInput[] = opts.cover ? [{ templateId: 'GENERATED-COVER', bytes: opts.cover }, ...inputs] : inputs;
   for (const input of all) {
@@ -56,14 +56,17 @@ export async function countPages(bytes: Uint8Array | ArrayBuffer): Promise<numbe
 }
 
 /** Simple generated cover page carrying the main intake fields (letter size). */
-export async function makeCoverPage(intake: IntakeAnswers, meta: { number: string; version: number; date: string }): Promise<Uint8Array> {
+export async function makeCoverPage(
+  intake: IntakeAnswers,
+  meta: { number: string; version: number; date: string; companyName?: string },
+): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const page = doc.addPage([612, 792]);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const ink = rgb(0.1, 0.1, 0.12);
   const quiet = rgb(0.4, 0.4, 0.45);
-  page.drawText('Trimark Associates', { x: 56, y: 720, size: 12, font: bold, color: quiet });
+  if (meta.companyName) page.drawText(meta.companyName, { x: 56, y: 720, size: 12, font: bold, color: quiet });
   page.drawText(String(intake.projectName ?? 'Untitled project'), { x: 56, y: 640, size: 26, font: bold, color: ink, maxWidth: 500 });
   page.drawText(`SCADA proposal ${meta.number} · version ${meta.version}`, { x: 56, y: 608, size: 13, font, color: ink });
   const rows: [string, unknown][] = [

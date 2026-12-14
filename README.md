@@ -1,8 +1,8 @@
-# Trimark proposal creation system
+# Proposal Builder
 
 Serverless system that turns a Project Intake checklist into an assembled proposal PDF built from a library of approved section templates.
 
-- **Intake** — the 62-field Trimark Project Intake checklist, rendered from `packages/shared/src/intake-schema.json`, with autosave.
+- **Intake** — the 62-field SCADA Project Intake checklist, rendered from `packages/shared/src/intake-schema.json`, with autosave.
 - **Template selection** — JSON Logic rules (`packages/shared/src/default-rules.json`) pick sections from the intake; users add, remove and reorder.
 - **Preview** — any template or the combined proposal, rendered in the browser with pdf.js; each page is badged with its template and version.
 - **Combine** — instant browser merge with pdf-lib for preview; official compile on the server (SQS + Lambda) using the same merge code.
@@ -49,8 +49,10 @@ File bytes never go through API Gateway: the API returns 15-minute presigned S3 
    | `CF_DISTRIBUTION_ID` | `E1ABCDEF234567` |
    | `WEB_ORIGIN` | `https://d1abcdef.cloudfront.net` (no trailing slash) |
    | `WEB_BASE_PATH` | `/proposals/` |
-   | `COGNITO_DOMAIN_PREFIX` | `trimark-proposals-dev` (globally unique) |
+   | `COGNITO_DOMAIN_PREFIX` | `proposal-builder-dev-<account>` (globally unique) |
    | `ENTRA_METADATA_URL` | optional — Entra ID enterprise app SAML metadata URL |
+   | `BRAND_NAME` | optional — product name shown in the app (default `Proposal Builder`) |
+   | `COMPANY_NAME` | optional — customer name printed on generated cover pages |
    | `CF_ALLOW_DEFAULT_OVERRIDE` | `true` only with `WEB_BASE_PATH=/` |
 
 5. **Entra ID (optional, when IT approves)**: create an Enterprise Application (SAML), Identifier `urn:amazon:cognito:sp:<UserPoolId>`, Reply URL `<CognitoDomain>/saml2/idpresponse`, then set `ENTRA_METADATA_URL` and redeploy. Until then, create users in the Cognito console and add them to `Admin`, `Editor` or `Viewer`.

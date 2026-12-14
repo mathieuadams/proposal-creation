@@ -3,6 +3,7 @@ import { BrowserRouter, Link, NavLink, Route, Routes } from 'react-router-dom';
 import type { IntakeSchema } from '@proposal/shared';
 import { api, type Me } from './api';
 import { logout } from './auth';
+import { getConfig } from './config';
 import { ProposalList } from './pages/ProposalList';
 import { ProposalPage } from './pages/ProposalPage';
 import { TemplatesPage } from './pages/TemplatesPage';
@@ -38,7 +39,7 @@ export function App() {
       <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || '/'}>
         <header className="topbar">
           <Link to="/" className="brand">
-            Trimark Proposals
+            {getConfig().brandName}
           </Link>
           <nav>
             <NavLink to="/" end>

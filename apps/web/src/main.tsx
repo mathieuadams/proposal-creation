@@ -8,11 +8,12 @@ import './styles.css';
 const root = createRoot(document.getElementById('root')!);
 
 function SignIn() {
-  const { entraEnabled } = getConfig();
+  const { entraEnabled, brandName, companyName } = getConfig();
+  document.title = brandName;
   return (
     <div className="signin">
-      <h1>Trimark Proposals</h1>
-      <p>Sign in with your Trimark account to create and manage proposals.</p>
+      <h1>{brandName}</h1>
+      <p>Sign in with your {companyName ? `${companyName} ` : ''}account to create and manage proposals.</p>
       <div className="row">
         {entraEnabled && (
           <button className="primary" onClick={() => void login('EntraID')}>

@@ -32,13 +32,17 @@ export interface ProposalStackProps extends StackProps {
   stage: 'dev' | 'prod';
   /** Existing CloudFront distribution the app is attached to (never the trade journal one ending 7zqe). */
   cloudFrontDistributionId: string;
-  /** Public origin of the app, e.g. https://d123.cloudfront.net or https://proposals.trimark.com */
+  /** Public origin of the app, e.g. https://d123.cloudfront.net or https://proposals.example.com */
   webOrigin: string;
   /** "/" (distribution dedicated to this app) or "/proposals/" (shared distribution). */
   basePath: string;
   cognitoDomainPrefix: string;
   /** Optional Entra ID federation metadata URL. When empty, Cognito local users are used. */
   entraMetadataUrl?: string;
+  /** White-label: customer company name for cover pages (optional). */
+  companyName?: string;
+  /** White-label: product name shown in the app. */
+  brandName?: string;
 }
 
 export class ProposalStack extends Stack {
@@ -200,6 +204,7 @@ export class ProposalStack extends Stack {
         TABLE_NAME: table.tableName,
         DOCS_BUCKET: docs.bucketName,
         COMPILE_QUEUE_URL: queue.queueUrl,
+        COMPANY_NAME: props.companyName ?? '',
         NODE_OPTIONS: '--enable-source-maps',
       },
     };
@@ -294,5 +299,7 @@ export class ProposalStack extends Stack {
     out('BasePath', basePath);
     out('DistributionId', props.cloudFrontDistributionId);
     out('EntraEnabled', props.entraMetadataUrl ? 'true' : 'false');
+    out('BrandName', props.brandName || 'Proposal Builder');
+    out('CompanyName', props.companyName || '-');
   }
 }

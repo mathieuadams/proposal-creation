@@ -29,6 +29,8 @@ jobs:
       WEB_BASE_PATH: ${{ vars.WEB_BASE_PATH || '/proposals/' }}
       COGNITO_DOMAIN_PREFIX: ${{ vars.COGNITO_DOMAIN_PREFIX }}
       ENTRA_METADATA_URL: ${{ vars.ENTRA_METADATA_URL }}
+      COMPANY_NAME: ${{ vars.COMPANY_NAME }}
+      BRAND_NAME: ${{ vars.BRAND_NAME }}
       CF_ALLOW_DEFAULT_OVERRIDE: ${{ vars.CF_ALLOW_DEFAULT_OVERRIDE }}
     steps:
       - name: Check configuration
