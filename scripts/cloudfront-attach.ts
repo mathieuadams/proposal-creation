@@ -133,7 +133,8 @@ async function main(): Promise<void> {
   config.Origins = { Quantity: origins.length, Items: origins };
 
   const apiPattern = `${base}api/*`;
-  const ours = new Set([apiPattern, `${base}*`]);
+  const bare = base.slice(0, -1); // "/proposals" without the slash, redirected by the function
+  const ours = new Set([apiPattern, `${base}*`, bare]);
   const others = (config.CacheBehaviors?.Items ?? []).filter(
     (b) => b.TargetOriginId !== WEB_ORIGIN_ID && b.TargetOriginId !== API_ORIGIN_ID && !ours.has(b.PathPattern ?? ''),
   );
@@ -145,6 +146,7 @@ async function main(): Promise<void> {
     if (!config.DefaultRootObject) config.DefaultRootObject = 'index.html';
   } else {
     mine.push(behavior(`${base}*`, WEB_ORIGIN_ID, false, fnArn));
+    mine.push(behavior(bare, WEB_ORIGIN_ID, false, fnArn));
   }
   // Our specific patterns go first so they win over broader existing ones.
   const behaviors = [...mine, ...others];
