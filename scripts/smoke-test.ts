@@ -85,7 +85,7 @@ const layout = [...sel.pages, { src: `APPX:${appx.doc.docId}`, v: appx.doc.versi
 const saved = await call<P>('PUT', `/proposals/${id}/pages`, { pages: layout, includeGeneratedCover: false }, { 'if-match': String(created.proposal.lockVersion) });
 
 // Stale write must be rejected.
-const stale = await fetch(`${apiBase}/proposals/${id}/sections`, {
+const stale = await fetch(`${apiBase}/proposals/${id}/pages`, {
   method: 'PUT',
   headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'if-match': String(created.proposal.lockVersion) },
   body: JSON.stringify({ pages: layout }),
