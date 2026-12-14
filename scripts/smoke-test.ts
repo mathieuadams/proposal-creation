@@ -90,7 +90,7 @@ const stale = await fetch(`${apiBase}/proposals/${id}/sections`, {
   headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'if-match': String(created.proposal.lockVersion) },
   body: JSON.stringify({ pages: layout }),
 });
-if (stale.status !== 409) throw new Error(`Expected 409 on stale write, got ${stale.status}`);
+if (stale.status !== 409) throw new Error(`Expected 409 on stale write, got ${stale.status}: ${(await stale.text()).slice(0, 500)} (headers: ${JSON.stringify(Object.fromEntries(stale.headers))})`);
 
 const job = await call<{ jobId: string; version: number }>('POST', `/proposals/${id}/compile`, {}, { 'if-match': String(saved.proposal.lockVersion) });
 const deadline = Date.now() + 120_000;
