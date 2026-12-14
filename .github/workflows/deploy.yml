@@ -23,7 +23,7 @@ jobs:
     env:
       STAGE: ${{ startsWith(github.ref, 'refs/tags/') && 'prod' || 'dev' }}
       STACK_NAME: ProposalSystem-${{ startsWith(github.ref, 'refs/tags/') && 'prod' || 'dev' }}
-      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_REGION: us-east-1
       CF_DISTRIBUTION_ID: ${{ vars.CF_DISTRIBUTION_ID }}
       WEB_ORIGIN: ${{ vars.WEB_ORIGIN }}
       WEB_BASE_PATH: ${{ vars.WEB_BASE_PATH || '/proposals/' }}
@@ -34,7 +34,7 @@ jobs:
       - name: Check configuration
         run: |
           missing=""
-          for v in AWS_REGION CF_DISTRIBUTION_ID WEB_ORIGIN COGNITO_DOMAIN_PREFIX; do
+          for v in CF_DISTRIBUTION_ID WEB_ORIGIN COGNITO_DOMAIN_PREFIX; do
             [ -z "${!v}" ] && missing="$missing $v"
           done
           [ -z "${{ vars.AWS_DEPLOY_ROLE_ARN }}" ] && missing="$missing AWS_DEPLOY_ROLE_ARN"
@@ -59,7 +59,7 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          aws-region: us-east-1
 
       - name: CDK deploy
         run: pnpm --filter infra exec cdk deploy "$STACK_NAME" --require-approval never --outputs-file ../cdk-outputs.json

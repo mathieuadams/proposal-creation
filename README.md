@@ -33,8 +33,8 @@ File bytes never go through API Gateway: the API returns 15-minute presigned S3 
 
 ## First-time setup (once per AWS account)
 
-1. **Bootstrap CDK** in the target account/region (us-west-2 suggested):
-   `pnpm install && pnpm --filter infra exec cdk bootstrap aws://<ACCOUNT_ID>/us-west-2`
+1. **Bootstrap CDK** in the target account/region (us-east-1):
+   `pnpm install && pnpm --filter infra exec cdk bootstrap aws://<ACCOUNT_ID>/us-east-1`
 2. **Create the GitHub deploy role** (an admin, from a laptop with AWS credentials):
    `pnpm --filter infra exec cdk deploy ProposalGithubOidc -c repo=mathieuadams/proposal-creation`
    Add `-c createProvider=false` if the account already has the GitHub OIDC provider. Copy the `DeployRoleArn` output.
@@ -45,7 +45,6 @@ File bytes never go through API Gateway: the API returns 15-minute presigned S3 
 
    | Variable | Example |
    | --- | --- |
-   | `AWS_REGION` | `us-west-2` |
    | `AWS_DEPLOY_ROLE_ARN` | output of step 2 |
    | `CF_DISTRIBUTION_ID` | `E1ABCDEF234567` |
    | `WEB_ORIGIN` | `https://d1abcdef.cloudfront.net` (no trailing slash) |

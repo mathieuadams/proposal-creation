@@ -5,7 +5,7 @@ import { ProposalStack } from '../lib/proposal-stack';
 const app = new App();
 const env = {
   account: process.env.CDK_DEFAULT_ACCOUNT ?? process.env.AWS_ACCOUNT_ID,
-  region: process.env.CDK_DEFAULT_REGION ?? process.env.AWS_REGION ?? 'us-west-2',
+  region: 'us-east-1', // pinned: all proposal-system stacks live in us-east-1
 };
 
 const ctx = (key: string, fallback = ''): string => String(app.node.tryGetContext(key) ?? process.env[key] ?? fallback);
