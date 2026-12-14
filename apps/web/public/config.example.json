@@ -1,0 +1,10 @@
+{
+  "stage": "dev",
+  "region": "us-west-2",
+  "userPoolClientId": "xxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "cognitoDomain": "https://trimark-proposals-dev.auth.us-west-2.amazoncognito.com",
+  "appUrl": "http://localhost:5173/",
+  "basePath": "/",
+  "apiBase": "https://xxxxxxxxxx.execute-api.us-west-2.amazonaws.com/api/v1",
+  "entraEnabled": false
+}

@@ -1,0 +1,188 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { DeleteObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  countPages,
+  keys,
+  s3Keys,
+  TEMPLATE_ID_RE,
+  type RuleSet,
+  type TemplateKind,
+  type TemplateMeta,
+  type TemplateVersion,
+} from '@proposal/shared';
+import { ddb, env, getObjectBytes, nowIso, presignGet, presignPut, s3 } from '../lib/aws';
+import { requireRole, type User } from '../lib/auth';
+import { badRequest, conflict, json, notFound, parseBody, type Event, type Result } from '../lib/http';
+import { clean, getActiveRules, getItem, getTemplateVersion, listTemplates, templateIndexAttrs } from '../lib/repo';
+
+const MAX_TEMPLATE_BYTES = 100 * 1024 * 1024;
+const KINDS: TemplateKind[] = ['section', 'component'];
+
+export async function list(event: Event, user: User): Promise<Result> {
+  const includeRetired = event.queryStringParameters?.includeRetired === 'true' && user.role === 'Admin';
+  return json(200, { items: await listTemplates(includeRetired) });
+}
+
+export async function detail(id: string): Promise<Result> {
+  const meta = await getItem<TemplateMeta>(keys.template(id));
+  if (!meta) throw notFound('Template');
+  const res = await ddb.send(
+    new QueryCommand({
+      TableName: env.table,
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :v)',
+      ExpressionAttributeValues: { ':pk': `TPL#${id}`, ':v': 'VER#' },
+      ScanIndexForward: false,
+    }),
+  );
+  return json(200, { template: meta, versions: (res.Items ?? []).map((i) => clean<TemplateVersion>(i)) });
+}
+
+export async function versionUrl(id: string, v: number): Promise<Result> {
+  const tv = await getTemplateVersion(id, v);
+  return json(200, { url: await presignGet(tv.s3Key), pageCount: tv.pageCount, sha256: tv.sha256 });
+}
+
+export async function uploadUrl(user: User): Promise<Result> {
+  requireRole(user, 'Admin');
+  const uploadKey = s3Keys.upload(user.id, randomUUID());
+  return json(200, { uploadKey, url: await presignPut(uploadKey) });
+}
+
+/**
+ * Register an uploaded PDF as a new template, or as a new version of an existing one.
+ * The PDF is validated, page-counted and hashed, then copied to its permanent key.
+ */
+export async function register(event: Event, user: User): Promise<Result> {
+  requireRole(user, 'Admin');
+  const b = parseBody<{
+    templateId?: string;
+    title?: string;
+    category?: string;
+    kind?: TemplateKind;
+    owningTeam?: string;
+    defaultOrder?: number;
+    uploadKey?: string;
+  }>(event);
+  const templateId = String(b.templateId ?? '').toUpperCase();
+  if (!TEMPLATE_ID_RE.test(templateId)) throw badRequest('templateId must be uppercase letters, digits and dashes (e.g. SDD-08-IGNITION)');
+  if (!b.uploadKey || !b.uploadKey.startsWith(`uploads/${user.id}/`)) throw badRequest('uploadKey from /templates/upload-url is required');
+
+  const existing = await getItem<TemplateMeta>(keys.template(templateId));
+  const title = String(b.title ?? existing?.title ?? '').trim().slice(0, 200);
+  if (!title) throw badRequest('title is required');
+  const kind = (b.kind ?? existing?.kind ?? 'section') as TemplateKind;
+  if (!KINDS.includes(kind)) throw badRequest('kind must be section or component');
+  const defaultOrder = Number(b.defaultOrder ?? existing?.defaultOrder ?? 1000);
+  if (!Number.isInteger(defaultOrder) || defaultOrder < 0 || defaultOrder > 999999) throw badRequest('defaultOrder must be an integer 0–999999');
+
+  const bytes = await getObjectBytes(b.uploadKey);
+  if (bytes.byteLength > MAX_TEMPLATE_BYTES) throw badRequest('Template PDF is larger than 100 MB');
+  let pageCount: number;
+  try {
+    pageCount = await countPages(bytes);
+  } catch {
+    throw badRequest('Uploaded file is not a readable PDF');
+  }
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const version = (existing?.latestVersion ?? 0) + 1;
+  const s3Key = s3Keys.template(templateId, version);
+  await s3.send(new PutObjectCommand({ Bucket: env.bucket, Key: s3Key, Body: bytes, ContentType: 'application/pdf' }));
+
+  const ts = nowIso();
+  const meta: TemplateMeta = {
+    templateId,
+    title,
+    kind,
+    category: String(b.category ?? existing?.category ?? 'design').slice(0, 60),
+    owningTeam: String(b.owningTeam ?? existing?.owningTeam ?? 'Engineering').slice(0, 60),
+    defaultOrder,
+    latestVersion: version,
+    status: 'active',
+    pageCount,
+  };
+  const tv: TemplateVersion = { templateId, version, s3Key, pageCount, sha256, uploadedBy: user.name, createdAt: ts };
+  try {
+    await ddb.send(
+      new TransactWriteCommand({
+        TransactItems: [
+          {
+            Put: {
+              TableName: env.table,
+              Item: { ...keys.template(templateId), ...templateIndexAttrs(meta), ...meta, updatedAt: ts, updatedBy: user.name },
+              ConditionExpression: existing ? 'latestVersion = :prev' : 'attribute_not_exists(PK)',
+              ...(existing ? { ExpressionAttributeValues: { ':prev': existing.latestVersion } } : {}),
+            },
+          },
+          { Put: { TableName: env.table, Item: { ...keys.templateVersion(templateId, version), ...tv }, ConditionExpression: 'attribute_not_exists(PK)' } },
+        ],
+      }),
+    );
+  } catch (e) {
+    if ((e as { name?: string }).name === 'TransactionCanceledException') throw conflict('Someone else published a version of this template at the same time; try again');
+    throw e;
+  }
+  await s3.send(new DeleteObjectCommand({ Bucket: env.bucket, Key: b.uploadKey }));
+  return json(201, { template: meta, version: tv });
+}
+
+export async function update(id: string, event: Event, user: User): Promise<Result> {
+  requireRole(user, 'Admin');
+  const b = parseBody<{ status?: string; title?: string; defaultOrder?: number; category?: string }>(event);
+  const meta = await getItem<TemplateMeta>(keys.template(id));
+  if (!meta) throw notFound('Template');
+  const next: TemplateMeta = {
+    ...meta,
+    ...(b.status === 'active' || b.status === 'retired' ? { status: b.status } : {}),
+    ...(typeof b.title === 'string' && b.title.trim() ? { title: b.title.trim().slice(0, 200) } : {}),
+    ...(typeof b.category === 'string' && b.category.trim() ? { category: b.category.trim().slice(0, 60) } : {}),
+    ...(Number.isInteger(b.defaultOrder) ? { defaultOrder: Number(b.defaultOrder) } : {}),
+  };
+  await ddb.send(
+    new PutCommand({
+      TableName: env.table,
+      Item: { ...keys.template(id), ...templateIndexAttrs(next), ...next, updatedAt: nowIso(), updatedBy: user.name },
+    }),
+  );
+  return json(200, { template: next });
+}
+
+export async function getRules(): Promise<Result> {
+  return json(200, { ruleSet: await getActiveRules() });
+}
+
+/** Publish a new rule set version (Admin). Phase 2 adds the visual editor on top of this. */
+export async function publishRules(event: Event, user: User): Promise<Result> {
+  requireRole(user, 'Admin');
+  const { ruleSet } = parseBody<{ ruleSet?: RuleSet }>(event);
+  if (!ruleSet || !Array.isArray(ruleSet.rules) || ruleSet.rules.length > 500) throw badRequest('ruleSet.rules must be an array');
+  const ids = new Set<string>();
+  for (const r of ruleSet.rules) {
+    if (!r || typeof r.id !== 'string' || !r.id || ids.has(r.id)) throw badRequest('Each rule needs a unique id');
+    ids.add(r.id);
+    if (!Array.isArray(r.include) || r.include.some((t) => typeof t !== 'string')) throw badRequest(`Rule ${r.id}: include must list template ids`);
+    if (r.when === undefined) throw badRequest(`Rule ${r.id}: when is required`);
+  }
+  const counter = await ddb.send(
+    new UpdateCommand({
+      TableName: env.table,
+      Key: { PK: 'RULES', SK: 'COUNTER' },
+      UpdateExpression: 'ADD #n :one',
+      ExpressionAttributeNames: { '#n': 'value' },
+      ExpressionAttributeValues: { ':one': 1 },
+      ReturnValues: 'UPDATED_NEW',
+    }),
+  );
+  const version = Number(counter.Attributes?.value ?? 1) + 1; // v1 is the built-in default set
+  const stored: RuleSet = { version, rules: ruleSet.rules };
+  const ts = nowIso();
+  await ddb.send(
+    new TransactWriteCommand({
+      TransactItems: [
+        { Put: { TableName: env.table, Item: { ...keys.rules(version), ruleSet: stored, publishedBy: user.name, publishedAt: ts } } },
+        { Put: { TableName: env.table, Item: { ...keys.rulesActive(), version, publishedBy: user.name, publishedAt: ts } } },
+      ],
+    }),
+  );
+  return json(201, { ruleSet: stored });
+}

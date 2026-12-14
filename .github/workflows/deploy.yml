@@ -1,0 +1,92 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ startsWith(github.ref, 'refs/tags/') && 'prod' || 'dev' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # main -> dev automatically; tags v* -> prod (protect the prod environment with a required reviewer).
+    environment: ${{ startsWith(github.ref, 'refs/tags/') && 'prod' || 'dev' }}
+    env:
+      STAGE: ${{ startsWith(github.ref, 'refs/tags/') && 'prod' || 'dev' }}
+      STACK_NAME: ProposalSystem-${{ startsWith(github.ref, 'refs/tags/') && 'prod' || 'dev' }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      CF_DISTRIBUTION_ID: ${{ vars.CF_DISTRIBUTION_ID }}
+      WEB_ORIGIN: ${{ vars.WEB_ORIGIN }}
+      WEB_BASE_PATH: ${{ vars.WEB_BASE_PATH || '/proposals/' }}
+      COGNITO_DOMAIN_PREFIX: ${{ vars.COGNITO_DOMAIN_PREFIX }}
+      ENTRA_METADATA_URL: ${{ vars.ENTRA_METADATA_URL }}
+      CF_ALLOW_DEFAULT_OVERRIDE: ${{ vars.CF_ALLOW_DEFAULT_OVERRIDE }}
+    steps:
+      - name: Check configuration
+        run: |
+          missing=""
+          for v in AWS_REGION CF_DISTRIBUTION_ID WEB_ORIGIN COGNITO_DOMAIN_PREFIX; do
+            [ -z "${!v}" ] && missing="$missing $v"
+          done
+          [ -z "${{ vars.AWS_DEPLOY_ROLE_ARN }}" ] && missing="$missing AWS_DEPLOY_ROLE_ARN"
+          if [ -n "$missing" ]; then
+            echo "::error::Set these GitHub environment variables for '$STAGE':$missing (see README > First-time setup)"
+            exit 1
+          fi
+          case "$CF_DISTRIBUTION_ID" in *7zqe|*7ZQE) echo "::error::The trade journal distribution cannot be used"; exit 1;; esac
+
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - name: Install
+        run: if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install --no-frozen-lockfile; fi
+      - name: Type-check and test
+        run: pnpm typecheck && pnpm test
+      - name: Build web
+        run: pnpm --filter @proposal/web build
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: CDK deploy
+        run: pnpm --filter infra exec cdk deploy "$STACK_NAME" --require-approval never --outputs-file ../cdk-outputs.json
+
+      - name: Attach to CloudFront
+        run: pnpm exec tsx scripts/cloudfront-attach.ts
+
+      - name: Publish web app
+        run: |
+          pnpm exec tsx scripts/write-config.ts apps/web/dist/config.json
+          BUCKET=$(jq -r ".\"$STACK_NAME\".WebBucketName" cdk-outputs.json)
+          PREFIX="${WEB_BASE_PATH#/}"
+          aws s3 sync apps/web/dist "s3://$BUCKET/$PREFIX" --delete \
+            --exclude index.html --exclude config.json \
+            --cache-control "public,max-age=31536000,immutable"
+          aws s3 cp apps/web/dist/index.html "s3://$BUCKET/${PREFIX}index.html" --cache-control "no-cache"
+          aws s3 cp apps/web/dist/config.json "s3://$BUCKET/${PREFIX}config.json" --cache-control "no-cache"
+          aws cloudfront create-invalidation --distribution-id "$CF_DISTRIBUTION_ID" \
+            --paths "${WEB_BASE_PATH}index.html" "${WEB_BASE_PATH}config.json"
+
+      - name: Seed Walker test templates (dev only)
+        if: env.STAGE == 'dev'
+        run: pnpm exec tsx scripts/seed-templates.ts
+
+      - name: Smoke test (dev only)
+        if: env.STAGE == 'dev'
+        run: |
+          sleep 60  # let the CloudFront update propagate
+          pnpm exec tsx scripts/smoke-test.ts

@@ -1,0 +1,189 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "R-ALWAYS",
+      "description": "Core sections in every SCADA proposal",
+      "when": true,
+      "include": [
+        "SDD-00-COVER",
+        "SDD-01-TOC",
+        "SDD-02-REVLOG",
+        "SDD-03-ABBREV",
+        "SDD-04-OVERVIEW",
+        "SDD-05-DEVTYPES",
+        "SDD-07-ARCH",
+        "SDD-09-NETWORKS",
+        "SDD-11-REFDOCS",
+        "SDD-12-APPENDIX",
+        "DWG-00-GENERAL",
+        "DWG-02-RACK",
+        "DWG-03-PATCH-OVERVIEW"
+      ]
+    },
+    {
+      "id": "R-HMI-IGN",
+      "description": "Ignition HMI",
+      "when": {
+        "==": [
+          {
+            "var": "hmiPreference"
+          },
+          "Ignition"
+        ]
+      },
+      "include": [
+        "SDD-08-IGNITION"
+      ]
+    },
+    {
+      "id": "R-HMI-TS",
+      "description": "True SCADA HMI (placeholder template)",
+      "when": {
+        "==": [
+          {
+            "var": "hmiPreference"
+          },
+          "True SCADA"
+        ]
+      },
+      "include": [
+        "SDD-08-TRUESCADA"
+      ]
+    },
+    {
+      "id": "R-PPC",
+      "description": "Plant controls requested",
+      "when": {
+        "or": [
+          {
+            "==": [
+              {
+                "var": "avr"
+              },
+              "Yes"
+            ]
+          },
+          {
+            "==": [
+              {
+                "var": "agc"
+              },
+              "Yes"
+            ]
+          },
+          {
+            "==": [
+              {
+                "var": "apo"
+              },
+              "Yes"
+            ]
+          },
+          {
+            "==": [
+              {
+                "var": "ads"
+              },
+              "Yes"
+            ]
+          }
+        ]
+      },
+      "include": [
+        "SDD-06-PPC"
+      ]
+    },
+    {
+      "id": "R-DEV-PV",
+      "description": "PV device sheets",
+      "when": {
+        "in": [
+          {
+            "var": "siteType"
+          },
+          [
+            "PV",
+            "Hybrid",
+            "Co-located"
+          ]
+        ]
+      },
+      "include": [
+        "SDD-10-DEVICES"
+      ]
+    },
+    {
+      "id": "R-DEV-BESS",
+      "description": "BESS device sheets (placeholder template)",
+      "when": {
+        "in": [
+          {
+            "var": "siteType"
+          },
+          [
+            "BESS",
+            "Hybrid",
+            "Co-located"
+          ]
+        ]
+      },
+      "include": [
+        "SDD-10-DEVICES-BESS"
+      ]
+    },
+    {
+      "id": "R-FNE",
+      "description": "Field panels when any FNE is needed",
+      "when": {
+        ">": [
+          {
+            "+": [
+              {
+                "var": "pvFneCount"
+              },
+              {
+                "var": "bessFneCount"
+              }
+            ]
+          },
+          0
+        ]
+      },
+      "include": [
+        "DWG-01-FIELDPANEL"
+      ]
+    },
+    {
+      "id": "R-FIBER",
+      "description": "Inverter fiber details for PV with FNEs",
+      "when": {
+        "and": [
+          {
+            "in": [
+              {
+                "var": "siteType"
+              },
+              [
+                "PV",
+                "Hybrid",
+                "Co-located"
+              ]
+            ]
+          },
+          {
+            ">": [
+              {
+                "var": "pvFneCount"
+              },
+              0
+            ]
+          }
+        ]
+      },
+      "include": [
+        "DWG-04-FIBER"
+      ]
+    }
+  ]
+}

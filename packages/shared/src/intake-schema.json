@@ -1,0 +1,608 @@
+{
+  "formId": "trimark-project-intake",
+  "version": 1,
+  "fields": [
+    {
+      "section": "header",
+      "key": "proposalType",
+      "label": "Rough Order of Magnitude / Firm Proposal",
+      "type": "select",
+      "required": true,
+      "options": [
+        "ROM",
+        "FP"
+      ]
+    },
+    {
+      "section": "header",
+      "key": "proposalDueDate",
+      "label": "Proposal due date",
+      "type": "date",
+      "required": true
+    },
+    {
+      "section": "general",
+      "key": "projectName",
+      "label": "Project name",
+      "type": "text",
+      "required": true
+    },
+    {
+      "section": "general",
+      "key": "siteType",
+      "label": "MW rating / type of site",
+      "type": "select",
+      "required": true,
+      "options": [
+        "PV",
+        "BESS",
+        "Hybrid",
+        "Co-located",
+        "Other"
+      ]
+    },
+    {
+      "section": "general",
+      "key": "mwRating",
+      "label": "MW rating",
+      "type": "number",
+      "required": true
+    },
+    {
+      "section": "general",
+      "key": "projectOwner",
+      "label": "Project owner",
+      "type": "text",
+      "required": false
+    },
+    {
+      "section": "general",
+      "key": "opportunityOwner",
+      "label": "Opportunity owner",
+      "type": "text",
+      "required": true
+    },
+    {
+      "section": "general",
+      "key": "siteLocation",
+      "label": "Site address or city, county, state, GPS",
+      "type": "text",
+      "required": false
+    },
+    {
+      "section": "general",
+      "key": "ntpDate",
+      "label": "LNTP/FNTP date",
+      "type": "date",
+      "required": false
+    },
+    {
+      "section": "general",
+      "key": "constructionStartDate",
+      "label": "Estimated construction start date",
+      "type": "date",
+      "required": false
+    },
+    {
+      "section": "general",
+      "key": "mechanicalCompletionDate",
+      "label": "Mechanical completion date",
+      "type": "date",
+      "required": false
+    },
+    {
+      "section": "general",
+      "key": "equipmentDeliveryDate",
+      "label": "Equipment delivery to site date",
+      "type": "date",
+      "required": false
+    },
+    {
+      "section": "general",
+      "key": "codDate",
+      "label": "Estimated commercial operation date (COD)",
+      "type": "date",
+      "required": false
+    },
+    {
+      "section": "project",
+      "key": "interconnectionUtility",
+      "label": "Interconnection utility",
+      "type": "select",
+      "required": false,
+      "options": [
+        "CAISO",
+        "ERCOT",
+        "PJM",
+        "SPP",
+        "MISO",
+        "NYISO",
+        "ISO-NE",
+        "Other"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "interconnectionVoltage",
+      "label": "Interconnection voltage",
+      "type": "select",
+      "required": false,
+      "options": [
+        "12kV",
+        "34.5kV",
+        "115kV",
+        "250kV",
+        "Other"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "offtaker",
+      "label": "PPA holder / off-taker",
+      "type": "text",
+      "required": false
+    },
+    {
+      "section": "project",
+      "key": "poiCapacityMw",
+      "label": "POI generation capacity of plant (MW)",
+      "type": "number",
+      "required": false
+    },
+    {
+      "section": "project",
+      "key": "collectionVoltage",
+      "label": "Collection voltage",
+      "type": "text",
+      "required": false
+    },
+    {
+      "section": "project",
+      "key": "pvInverterModel",
+      "label": "PV inverter make/model",
+      "type": "text",
+      "required": false
+    },
+    {
+      "section": "project",
+      "key": "pvInverterCapacityMw",
+      "label": "Each PV inverter capacity (MW)",
+      "type": "number",
+      "required": false
+    },
+    {
+      "section": "project",
+      "key": "pvFneCount",
+      "label": "Total number of PV FNEs (NEMA 4/4X)",
+      "type": "number",
+      "required": false
+    },
+    {
+      "section": "project",
+      "key": "pvFneSwitchSpeed",
+      "label": "Managed switch speed for PV FNEs",
+      "type": "select",
+      "required": false,
+      "options": [
+        "100MB",
+        "1000MB"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "trackerType",
+      "label": "Tracker type",
+      "type": "select",
+      "required": false,
+      "options": [
+        "None",
+        "Single axis",
+        "Dual axis",
+        "Other"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "trackerMakeModel",
+      "label": "Tracker make and model",
+      "type": "text",
+      "required": false
+    },
+    {
+      "section": "project",
+      "key": "bessInverterModel",
+      "label": "BESS inverter make/model",
+      "type": "text",
+      "required": false
+    },
+    {
+      "section": "project",
+      "key": "bessMakeModel",
+      "label": "BESS make/model",
+      "type": "text",
+      "required": false
+    },
+    {
+      "section": "project",
+      "key": "bessFneCount",
+      "label": "Total number of BESS FNEs (NEMA 4/4X)",
+      "type": "number",
+      "required": false
+    },
+    {
+      "section": "project",
+      "key": "fneBackupHours",
+      "label": "FNE cabinet backup power at inverter pads",
+      "type": "select",
+      "required": false,
+      "options": [
+        "None",
+        "1-4hr",
+        "5-8hr"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "hmiPreference",
+      "label": "SCADA HMI preference",
+      "type": "select",
+      "required": true,
+      "options": [
+        "True SCADA",
+        "Ignition"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "scadaCabinetLocation",
+      "label": "SCADA cabinet location",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Indoor with HVAC",
+        "Indoor without HVAC",
+        "Outdoor"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "scadaCabinetBackup",
+      "label": "SCADA cabinet backup power",
+      "type": "select",
+      "required": false,
+      "options": [
+        "None",
+        "2hr",
+        "8hr",
+        "Inverter / station batteries by others"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "redundancyRequired",
+      "label": "Redundancy required for networking / PPC (RTACs) / servers (VMs)",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "meterRequirements",
+      "label": "Meter requirements (HV and/or MV) and type",
+      "type": "multiselect",
+      "required": false,
+      "options": [
+        "HV",
+        "MV",
+        "ION",
+        "SEL",
+        "None"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "backupMeter",
+      "label": "Backup meter required",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "meterCabinetLocation",
+      "label": "Meter cabinet location",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Indoor",
+        "Outdoor"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "dynamicLossCompensation",
+      "label": "Revenue meter dynamic loss compensation",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "nercCip",
+      "label": "NERC/CIP compliance required",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "metStationCount",
+      "label": "Number of MET stations",
+      "type": "number",
+      "required": false
+    },
+    {
+      "section": "project",
+      "key": "metSensors",
+      "label": "MET station sensors",
+      "type": "multiselect",
+      "required": false,
+      "options": [
+        "POA",
+        "RPOA",
+        "Albedometer",
+        "TBOM",
+        "DHI",
+        "Reference modules",
+        "Snow/hail sensors"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "metBackupHours",
+      "label": "MET station backup power (8 hr standard)",
+      "type": "text",
+      "required": false
+    },
+    {
+      "section": "project",
+      "key": "monofacial",
+      "label": "Monofacial panels",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "thinFilm",
+      "label": "Thin film",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "soilingStation",
+      "label": "Soiling station",
+      "type": "select",
+      "required": false,
+      "options": [
+        "DustVue",
+        "Dust IQ",
+        "Atonometrics",
+        "Fracsun",
+        "None"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "caisoControlArea",
+      "label": "In a CAISO control area",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "nriProjectNumber",
+      "label": "NRI project #",
+      "type": "text",
+      "required": false
+    },
+    {
+      "section": "project",
+      "key": "weimEdam",
+      "label": "Participating in WEIM/EDAM",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "project",
+      "key": "ppcModeling",
+      "label": "PPC modeling requirements",
+      "type": "multiselect",
+      "required": false,
+      "options": [
+        "PSCAD",
+        "PSSE",
+        "TSAT",
+        "None"
+      ]
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "breakerControl",
+      "label": "Breaker control",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "capBank",
+      "label": "Controlled cap bank",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "avr",
+      "label": "Automatic voltage regulation",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "apo",
+      "label": "Active power optimization",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "agc",
+      "label": "Automatic generation control",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "ads",
+      "label": "Automated dispatch system",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "demandResponse",
+      "label": "Utility demand response",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "powerQuality",
+      "label": "Power quality management",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "controlResponseTime",
+      "label": "Control response time",
+      "type": "text",
+      "required": false
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "historizedPoints",
+      "label": "Number of historized points",
+      "type": "number",
+      "required": false
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "historyResolution",
+      "label": "Historical data resolution",
+      "type": "select",
+      "required": false,
+      "options": [
+        "1-minute",
+        "5-minute",
+        "15-minute"
+      ]
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "historyRetentionYears",
+      "label": "Years of historical data retention",
+      "type": "number",
+      "required": false
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "ltsaInfo",
+      "label": "More information on LTSA",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "occInfo",
+      "label": "More information on OCC",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "scadaFunctions",
+      "key": "notes",
+      "label": "Notes",
+      "type": "textarea",
+      "required": false
+    }
+  ]
+}
