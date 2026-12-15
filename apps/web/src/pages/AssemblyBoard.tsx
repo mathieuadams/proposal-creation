@@ -11,12 +11,14 @@ import {
 } from '@proposal/shared';
 import { api, sourceBytes } from '../api';
 import { getConfig } from '../config';
+import { useToast } from '../ui';
+import { ChevronDown, ChevronUp, GripVertical } from 'lucide-react';
 import { PdfViewer, type PageLabel, type PdfViewerHandle } from '../components/PdfViewer';
 import { Thumb } from '../components/Thumb';
 import type { ProposalCtx } from './ProposalPage';
 
 const BROWSER_MERGE_LIMIT = 150 * 1024 * 1024;
-type Drag = { kind: 'layout'; index: number } | { kind: 'new'; pages: PageRef[] };
+type Drag = { kind: 'layout'; index: number } | { kind: 'new'; pages: PageRef[] } | { kind: 'block'; from: number; to: number };
 
 export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
   const proposalId = ctx.proposal.proposalId;
@@ -35,6 +37,7 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
   const drag = useRef<Drag | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
   const viewer = useRef<PdfViewerHandle>(null);
+  const toast = useToast();
 
   const loadDocs = useCallback(() => api.appendix(proposalId).then((r) => setDocs(r.items), ctx.handleError), [proposalId, ctx.handleError]);
 
@@ -60,8 +63,49 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
     setDirty(true);
   }
 
+  const pageKey = (x: { src: string; p: number }) => `${x.src}#${x.p}`;
+
+  /** Drop pages already in the proposal: each page of a section can appear only once. */
+  function onlyNew(pages: PageRef[]): PageRef[] {
+    const have = new Set(layout.map(pageKey));
+    const fresh = pages.filter((x) => !have.has(pageKey(x)));
+    if (!fresh.length) toast('error', 'Already in the proposal — each section and page can be added only once');
+    else if (fresh.length < pages.length) toast('ok', `Added ${fresh.length} page(s); the others were already in the proposal`);
+    return fresh;
+  }
+
   function insertAt(index: number, pages: PageRef[]) {
-    change([...layout.slice(0, index), ...pages, ...layout.slice(index)]);
+    const fresh = onlyNew(pages);
+    if (fresh.length) change([...layout.slice(0, index), ...fresh, ...layout.slice(index)]);
+  }
+
+  /** Add pages where they belong: library sections by their position order, appendix documents at the end. */
+  function add(pages: PageRef[]) {
+    const fresh = onlyNew(pages);
+    if (!fresh.length) return;
+    const src = fresh[0]!.src;
+    const order = tplById.get(src)?.defaultOrder;
+    let at = layout.length;
+    if (order !== undefined) {
+      const firstAfter = layout.findIndex((x) => {
+        if (x.src === src) return false;
+        if (x.src.startsWith(APPENDIX_PREFIX)) return true;
+        const o = tplById.get(x.src)?.defaultOrder;
+        return o !== undefined && o > order;
+      });
+      const lastSame = layout.map((x) => x.src).lastIndexOf(src);
+      at = lastSame >= 0 ? lastSame + 1 : firstAfter >= 0 ? firstAfter : layout.length;
+    }
+    change([...layout.slice(0, at), ...fresh, ...layout.slice(at)]);
+  }
+
+  /** Move a whole section (a run of pages) so it starts at `target`. */
+  function moveBlock(from: number, to: number, target: number) {
+    if (target >= from && target <= to + 1) return;
+    const run = layout.slice(from, to + 1);
+    const rest = [...layout.slice(0, from), ...layout.slice(to + 1)];
+    const at = target > to ? target - run.length : target;
+    change([...rest.slice(0, at), ...run, ...rest.slice(at)]);
   }
 
   function onDrop(target: number) {
@@ -70,6 +114,7 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
     setDropAt(null);
     if (!d || !ctx.canEdit) return;
     if (d.kind === 'new') return insertAt(target, d.pages);
+    if (d.kind === 'block') return moveBlock(d.from, d.to, target);
     if (d.index === target || d.index + 1 === target) return;
     const next = [...layout];
     const [item] = next.splice(d.index, 1);
@@ -137,7 +182,10 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
   async function save() {
     setBusy('Saving layout…');
     try {
-      const r = await api.savePages(proposalId, layout, includeCover, ctx.proposal.lockVersion);
+      const seen = new Set<string>();
+      const unique = layout.filter((x) => (seen.has(pageKey(x)) ? false : (seen.add(pageKey(x)), true)));
+      if (unique.length < layout.length) toast('ok', `Removed ${layout.length - unique.length} duplicate page(s)`);
+      const r = await api.savePages(proposalId, unique, includeCover, ctx.proposal.lockVersion);
       ctx.setProposal(r.proposal);
       setDirty(false);
     } catch (e) {
@@ -207,7 +255,7 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
       if (existing) await api.updateAppendix(proposalId, existing.docId, { uploadKey, expectedVersion: existing.version });
       else {
         const { doc } = await api.createAppendix(proposalId, { kind: 'upload', title: docTitle, uploadKey });
-        change([...layout, ...docPages(doc)]);
+        add(docPages(doc));
       }
       await loadDocs();
     } catch (e) {
@@ -224,7 +272,7 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
       if (editor.doc) await api.updateAppendix(proposalId, editor.doc.docId, { title: editor.title, text: editor.text, expectedVersion: editor.doc.version });
       else {
         const { doc } = await api.createAppendix(proposalId, { kind: 'text', title: editor.title, text: editor.text });
-        change([...layout, ...docPages(doc)]);
+        add(docPages(doc));
       }
       setEditor(null);
       await loadDocs();
@@ -255,7 +303,8 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
                     className="small"
                     draggable
                     onDragStart={() => (drag.current = { kind: 'new', pages: templatePages(t) })}
-                    onClick={() => change([...layout, ...templatePages(t)])}
+                    onClick={() => add(templatePages(t))}
+                    disabled={templatePages(t).every((x) => layout.some((y) => y.src === x.src && y.p === x.p))}
                     title="Add every page (or drag into the layout)"
                   >
                     + all
@@ -282,7 +331,7 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
                       <div className="row between small">
                         <span>p. {pg.p}</span>
                         {ctx.canEdit && (
-                          <button className="link small" onClick={() => change([...layout, pg])}>
+                          <button className="link small" disabled={layout.some((y) => y.src === pg.src && y.p === pg.p)} onClick={() => add([pg])}>
                             +
                           </button>
                         )}
@@ -306,7 +355,7 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
                     <strong>{d.title}</strong>
                   </button>
                   {ctx.canEdit && (
-                    <button className="small" draggable onDragStart={() => (drag.current = { kind: 'new', pages: docPages(d) })} onClick={() => change([...layout, ...docPages(d)])}>
+                    <button className="small" draggable onDragStart={() => (drag.current = { kind: 'new', pages: docPages(d) })} onClick={() => add(docPages(d))} disabled={docPages(d).every((x) => layout.some((y) => y.src === x.src && y.p === x.p))}>
                       + all
                     </button>
                   )}
@@ -425,13 +474,41 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
             if (e.target === e.currentTarget) onDrop(layout.length);
           }}
         >
-          {blocks.map((b) => {
+          {blocks.map((b, bi) => {
             const newer = (latest(b.src) ?? b.v) > b.v;
             const startIndex = b.from - 1;
+            const prev = blocks[bi - 1];
+            const next = blocks[bi + 1];
             return (
-              <div key={`${b.src}-${b.from}`} className="block">
+              <div
+                key={`${b.src}-${b.from}`}
+                className={`block ${dropAt === -(startIndex + 1) ? 'drop-block' : ''}`}
+                onDragOver={(e) => {
+                  if (drag.current?.kind === 'block') {
+                    e.preventDefault();
+                    setDropAt(-(startIndex + 1));
+                  }
+                }}
+                onDrop={(e) => {
+                  if (drag.current?.kind === 'block') {
+                    e.stopPropagation();
+                    onDrop(startIndex);
+                  }
+                }}
+              >
                 <div className="block-head">
-                  <div>
+                  <div className="row">
+                    {ctx.canEdit && (
+                      <span
+                        className="grip"
+                        draggable
+                        title="Drag to move this section"
+                        onDragStart={() => (drag.current = { kind: 'block', from: startIndex, to: b.to - 1 })}
+                      >
+                        <GripVertical size={16} />
+                      </span>
+                    )}
+                    <div>
                     <strong className="small">{title(b.src)}</strong> <span className="muted small">v{b.v}</span>
                     {layout[startIndex]?.r && <span className="muted small"> · {layout[startIndex]!.r === 'manual' ? 'added by hand' : `rule ${layout[startIndex]!.r}`}</span>}
                     {newer && ctx.canEdit && (
@@ -440,11 +517,20 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
                         · use newer v{latest(b.src)}
                       </button>
                     )}
+                    </div>
                   </div>
                   {ctx.canEdit && (
-                    <button className="link small" onClick={() => change(layout.filter((_, i) => i < startIndex || i > b.to - 1))} title="Remove these pages">
-                      remove
-                    </button>
+                    <div className="row">
+                      <button className="icon" disabled={!prev} title="Move section up" onClick={() => prev && moveBlock(startIndex, b.to - 1, prev.from - 1)}>
+                        <ChevronUp size={16} />
+                      </button>
+                      <button className="icon" disabled={!next} title="Move section down" onClick={() => next && moveBlock(startIndex, b.to - 1, next.to)}>
+                        <ChevronDown size={16} />
+                      </button>
+                      <button className="link small" onClick={() => change(layout.filter((_, i) => i < startIndex || i > b.to - 1))} title="Remove these pages">
+                        remove
+                      </button>
+                    </div>
                   )}
                 </div>
                 <div className="thumbs">

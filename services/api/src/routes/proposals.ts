@@ -258,6 +258,12 @@ async function checkPages(proposalId: string, raw: unknown): Promise<PageRef[]> 
     const r = typeof x.r === 'string' ? x.r.slice(0, 200) : undefined;
     return { src, v, p, ...(r ? { r } : {}) };
   });
+  const seen = new Set<string>();
+  for (const x of pages) {
+    const k = `${x.src}#${x.p}`;
+    if (seen.has(k)) throw badRequest(`Page ${x.p} of ${x.src} is in the layout twice; each page can be used once`);
+    seen.add(k);
+  }
   const counts = await sourcePageCounts(proposalId, pages);
   for (const x of pages) {
     if (x.p > (counts.get(`${x.src}@${x.v}`) ?? 0)) throw badRequest(`${x.src} v${x.v} has no page ${x.p}`);

@@ -255,3 +255,6 @@ fieldset.card legend { cursor: pointer; font-weight: 600; padding: 0 6px; }
   .content { padding: 16px; }
   .assembly { grid-template-columns: 1fr; }
 }
+.grip { cursor: grab; color: var(--muted); display: inline-flex; padding: 2px; border-radius: 4px; }
+.grip:hover { background: var(--line-2); color: var(--ink); }
+.block.drop-block { box-shadow: 0 -3px 0 0 var(--accent); }
