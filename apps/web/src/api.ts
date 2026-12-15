@@ -1,6 +1,7 @@
 import { APPENDIX_PREFIX } from '@proposal/shared';
 import type {
   AppUser,
+  UserActivity,
   SectionGroup,
   AppendixDoc,
   BomLine,
@@ -158,6 +159,7 @@ export const api = {
   createUser: (body: { email: string; name?: string; role: Role; sendEmail?: boolean }) => call<{ user: AppUser; temporaryPassword: string }>('POST', '/users', body),
   setUserRole: (username: string, role: Role) => call<{ ok: true }>('PUT', `/users/${encodeURIComponent(username)}/role`, { role }),
   setUserEnabled: (username: string, enabled: boolean) => call<{ ok: true }>('PUT', `/users/${encodeURIComponent(username)}/enabled`, { enabled }),
+  userActivity: (username: string) => call<{ items: UserActivity[]; lastSeenAt?: string }>('GET', `/users/${encodeURIComponent(username)}/activity`),
   resetPassword: (username: string) => call<{ temporaryPassword: string }>('POST', `/users/${encodeURIComponent(username)}/reset-password`),
   rules: () => call<{ ruleSet: RuleSet }>('GET', '/rules'),
 };

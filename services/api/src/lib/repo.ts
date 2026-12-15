@@ -1,4 +1,4 @@
-import { GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   APPENDIX_PREFIX,
   DEFAULT_TEMPLATE_SET,
@@ -86,7 +86,42 @@ export function templateIndexAttrs(t: Pick<TemplateMeta, 'defaultOrder' | 'templ
   return { GSI2PK: 'TEMPLATE', GSI2SK: `${pad(t.defaultOrder, 6)}#${t.templateId}` };
 }
 
+const YEAR_S = 365 * 24 * 3600;
+
+/** Per-user activity history (Users page). Kept one year. Never fails the request. */
+export async function logActivity(user: User, action: string, opts: { target?: string; proposalId?: string; detail?: unknown } = {}): Promise<void> {
+  if (!user.name.includes('@')) return;
+  const ts = nowIso();
+  await ddb
+    .send(
+      new PutCommand({
+        TableName: env.table,
+        Item: { ...keys.userActivity(user.name, ts), at: ts, action, ...opts, ttl: Math.floor(Date.now() / 1000) + YEAR_S },
+      }),
+    )
+    .catch(() => undefined);
+}
+
+/** Remember when a user was last active (written at most every 5 minutes). */
+export async function touchSeen(user: User): Promise<void> {
+  if (!user.name.includes('@')) return;
+  const now = nowIso();
+  const cutoff = new Date(Date.now() - 5 * 60_000).toISOString();
+  await ddb
+    .send(
+      new UpdateCommand({
+        TableName: env.table,
+        Key: keys.userSeen(user.name),
+        UpdateExpression: 'SET lastSeenAt = :n, email = :e',
+        ConditionExpression: 'attribute_not_exists(lastSeenAt) OR lastSeenAt < :c',
+        ExpressionAttributeValues: { ':n': now, ':c': cutoff, ':e': user.name.toLowerCase() },
+      }),
+    )
+    .catch(() => undefined);
+}
+
 export async function audit(proposalId: string, user: User, action: string, detail?: unknown): Promise<void> {
+  await logActivity(user, action, { proposalId, detail });
   const ts = nowIso();
   await ddb.send(
     new PutCommand({

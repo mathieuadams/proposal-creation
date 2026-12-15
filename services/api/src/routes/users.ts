@@ -13,7 +13,10 @@ import {
   type UserType,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { randomInt } from 'node:crypto';
-import type { AppUser, Role } from '@proposal/shared';
+import { BatchGetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { keys, type AppUser, type Role, type UserActivity } from '@proposal/shared';
+import { ddb, env } from '../lib/aws';
+import { logActivity } from '../lib/repo';
 import { requireRole, type User } from '../lib/auth';
 import { badRequest, conflict, json, parseBody, type Event, type Result } from '../lib/http';
 
@@ -73,6 +76,15 @@ export async function list(user: User): Promise<Result> {
     for (const u of r.Users ?? []) items.push(toAppUser(u, admins.has(u.Username!) ? 'Admin' : editors.has(u.Username!) ? 'Editor' : 'Viewer'));
     token = r.PaginationToken;
   } while (token);
+  // Last active, from the per-user "seen" items.
+  for (let i = 0; i < items.length; i += 100) {
+    const chunk = items.slice(i, i + 100);
+    const r = await ddb.send(new BatchGetCommand({ RequestItems: { [env.table]: { Keys: chunk.map((u) => keys.userSeen(u.email)) } } }));
+    for (const it of r.Responses?.[env.table] ?? []) {
+      const u = chunk.find((x) => x.email.toLowerCase() === it.email);
+      if (u) u.lastSeenAt = String(it.lastSeenAt);
+    }
+  }
   items.sort((a, b) => a.email.localeCompare(b.email));
   return json(200, { items });
 }
@@ -120,6 +132,7 @@ export async function create(event: Event, user: User): Promise<Result> {
     throw e;
   }
   await setRole(created!.Username!, r);
+  await logActivity(user, 'user-create', { target: email, detail: { role: r } });
   return json(201, { user: toAppUser(created!, r), temporaryPassword: password });
 }
 
@@ -133,6 +146,7 @@ export async function updateRole(username: string, event: Event, user: User): Pr
   const r = role(parseBody<{ role?: string }>(event).role);
   if (r !== 'Admin' && (await self(username, user))) throw badRequest('You cannot remove your own Admin role');
   await setRole(username, r);
+  await logActivity(user, 'user-role', { target: username, detail: { role: r } });
   return json(200, { ok: true, role: r });
 }
 
@@ -141,6 +155,7 @@ export async function resetPassword(username: string, user: User): Promise<Resul
   requireRole(user, 'Admin');
   const password = tempPassword();
   await idp.send(new AdminSetUserPasswordCommand({ UserPoolId: pool(), Username: username, Password: password, Permanent: false }));
+  await logActivity(user, 'user-reset-password', { target: username });
   return json(200, { temporaryPassword: password });
 }
 
@@ -149,5 +164,35 @@ export async function setEnabled(username: string, event: Event, user: User): Pr
   const enabled = Boolean(parseBody<{ enabled?: boolean }>(event).enabled);
   if (!enabled && (await self(username, user))) throw badRequest('You cannot disable your own account');
   await idp.send(enabled ? new AdminEnableUserCommand({ UserPoolId: pool(), Username: username }) : new AdminDisableUserCommand({ UserPoolId: pool(), Username: username }));
+  await logActivity(user, enabled ? 'user-enable' : 'user-disable', { target: username });
   return json(200, { ok: true, enabled });
+}
+
+/** A user's recent activity, newest first (Admin). */
+export async function activity(username: string, user: User): Promise<Result> {
+  requireRole(user, 'Admin');
+  let email = username;
+  if (!username.includes('@')) {
+    const u = await idp.send(new AdminGetUserCommand({ UserPoolId: pool(), Username: username }));
+    email = u.UserAttributes?.find((a) => a.Name === 'email')?.Value ?? username;
+  }
+  const key = keys.userSeen(email);
+  const r = await ddb.send(
+    new QueryCommand({
+      TableName: env.table,
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :a)',
+      ExpressionAttributeValues: { ':pk': key.PK, ':a': 'A#' },
+      ScanIndexForward: false,
+      Limit: 200,
+    }),
+  );
+  const items: UserActivity[] = (r.Items ?? []).map((it) => ({
+    at: String(it.at),
+    action: String(it.action),
+    ...(it.target ? { target: String(it.target) } : {}),
+    ...(it.proposalId ? { proposalId: String(it.proposalId) } : {}),
+    ...(it.detail !== undefined ? { detail: it.detail } : {}),
+  }));
+  const seen = (await ddb.send(new BatchGetCommand({ RequestItems: { [env.table]: { Keys: [key] } } }))).Responses?.[env.table]?.[0];
+  return json(200, { items, lastSeenAt: seen?.lastSeenAt });
 }

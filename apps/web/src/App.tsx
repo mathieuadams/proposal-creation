@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom';
-import { FileStack, FolderKanban, LayoutTemplate, LogOut, SlidersHorizontal, Users } from 'lucide-react';
+import { CircleHelp, FileStack, FolderKanban, LayoutTemplate, LogOut, SlidersHorizontal, Users } from 'lucide-react';
 import type { IntakeSchema } from '@proposal/shared';
 import { api, type Me } from './api';
 import { logout } from './auth';
@@ -13,6 +13,7 @@ import { TemplateEditor } from './pages/TemplateEditor';
 import { RuleCreationPage } from './pages/RuleCreationPage';
 import { ProductTemplatesPage } from './pages/ProductTemplatesPage';
 import { UsersPage } from './pages/UsersPage';
+import { HelpPage } from './pages/HelpPage';
 
 interface Session {
   me: Me;
@@ -78,6 +79,9 @@ export function App() {
                     <Users size={18} /> Users
                   </NavLink>
                 )}
+                <NavLink to="/help">
+                  <CircleHelp size={18} /> Help
+                </NavLink>
               </nav>
               <div className="me">
                 <div className="avatar">{initials || '?'}</div>
@@ -102,6 +106,7 @@ export function App() {
                 <Route path="/sections/:templateId" element={<TemplateEditor />} />
                 <Route path="/rules/*" element={<RuleCreationPage />} />
                 <Route path="/users" element={<UsersPage />} />
+                <Route path="/help" element={<HelpPage />} />
                 <Route path="*" element={<div className="empty">Page not found.</div>} />
               </Routes>
             </main>
