@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, FilePlus2, Replace, Save, Trash2 } from 'lucide-react';
-import { countPages, type Condition, type ProposalTemplate, type TemplateMeta, type TemplateVersion } from '@proposal/shared';
+import { countPages, parseBomCsv, type BomLine, type Condition, type DocType, type ProposalTemplate, type TemplateMeta, type TemplateVersion } from '@proposal/shared';
+import { BomEditor } from '../components/BomEditor';
 import { api, templateBytes } from '../api';
 import { useSession } from '../App';
 import { ConditionEditor } from '../components/ConditionEditor';
@@ -24,7 +25,9 @@ export function TemplateEditor() {
 
   const [meta, setMeta] = useState<TemplateMeta | null>(null);
   const [versions, setVersions] = useState<TemplateVersion[]>([]);
-  const [form, setForm] = useState({ templateId: '', title: '', category: 'design', owningTeam: 'Engineering', defaultOrder: '1000', kind: 'section' });
+  const [form, setForm] = useState({ templateId: '', title: '', category: 'design', owningTeam: 'Engineering', defaultOrder: '1000', kind: 'section', docType: 'text' as DocType });
+  const [bom, setBom] = useState<BomLine[]>([]);
+  const [bomDirty, setBomDirty] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [baseVersion, setBaseVersion] = useState(0);
   const [uploads, setUploads] = useState<Map<string, Upload>>(new Map());
@@ -68,7 +71,10 @@ export function TemplateEditor() {
           owningTeam: r.template.owningTeam ?? 'Engineering',
           defaultOrder: String(r.template.defaultOrder),
           kind: r.template.kind,
+          docType: r.template.docType ?? 'text',
         });
+        setBom(r.versions.find((x) => x.version === r.template.latestVersion)?.bom ?? []);
+        setBomDirty(false);
         const latest = r.versions.find((x) => x.version === r.template.latestVersion);
         loadVersion(r.template.latestVersion, latest?.pageCount ?? r.template.pageCount ?? 0);
       },
@@ -140,7 +146,7 @@ export function TemplateEditor() {
 
   async function save() {
     const templateId = form.templateId.trim().toUpperCase();
-    if (!items.length) return toast('error', 'A template needs at least one page');
+    if (!items.length) return toast('error', 'A section needs at least one page');
     setBusy('Publishing new version…');
     try {
       const r = await api.registerTemplate({
@@ -150,16 +156,21 @@ export function TemplateEditor() {
         category: form.category,
         owningTeam: form.owningTeam,
         kind: form.kind as TemplateMeta['kind'],
+        docType: form.docType,
         defaultOrder: Number(form.defaultOrder),
         pages: items.map((it) =>
           it.from === 'template' ? { from: 'template' as const, v: it.v, p: it.p } : { from: 'upload' as const, uploadKey: uploads.get(it.fileId)!.uploadKey, p: it.p },
         ),
         ...(linkOn && link.templateSetId ? { link: { templateSetId: link.templateSetId, match: link.match, conditions: link.conditions, pages: link.pages } } : {}),
       });
+      if (form.docType === 'engineering' && bomDirty && bom.length) {
+        await api.setBom(r.template.templateId, bom, r.template.latestVersion);
+        setBomDirty(false);
+      }
       toast('ok', `${r.template.templateId} v${r.template.latestVersion} published (${r.template.pageCount} pages)${r.linkedRule ? ` · rule ${r.linkedRule.id} added` : ''}`);
       setDirty(false);
       setUploads(new Map());
-      if (isNew) nav(`/templates/${r.template.templateId}`, { replace: true });
+      if (isNew) nav(`/sections/${r.template.templateId}`, { replace: true });
       else {
         const d = await api.template(templateId);
         setMeta(d.template);
@@ -176,7 +187,7 @@ export function TemplateEditor() {
   async function saveDetails() {
     if (!meta) return;
     try {
-      const r = await api.updateTemplate(meta.templateId, { title: form.title, category: form.category, defaultOrder: Number(form.defaultOrder) });
+      const r = await api.updateTemplate(meta.templateId, { title: form.title, category: form.category, defaultOrder: Number(form.defaultOrder), docType: form.docType });
       setMeta(r.template);
       toast('ok', 'Details saved');
     } catch (e) {
@@ -198,10 +209,10 @@ export function TemplateEditor() {
     <section>
       <header className="page-head">
         <div>
-          <button className="link small" onClick={() => nav('/templates')}>
-            <ArrowLeft size={14} /> Template library
+          <button className="link small" onClick={() => nav('/sections')}>
+            <ArrowLeft size={14} /> Section library
           </button>
-          <h1>{isNew ? 'New template' : `${meta!.templateId} — ${meta!.title}`}</h1>
+          <h1>{isNew ? 'New section' : `${meta!.templateId} — ${meta!.title}`}</h1>
           {!isNew && (
             <p className="muted small">
               Latest v{meta!.latestVersion} · {meta!.pageCount} pages · {meta!.status}
@@ -212,7 +223,7 @@ export function TemplateEditor() {
           <div className="row">
             {!isNew && <button onClick={() => void toggleRetired()}>{meta!.status === 'retired' ? 'Restore' : 'Retire'}</button>}
             <button className="primary lg" disabled={!!busy || (!isNew && !dirty) || !form.title || !form.templateId} onClick={() => void save()}>
-              <Save size={16} /> {isNew ? 'Create template' : `Publish v${(meta?.latestVersion ?? 0) + 1}`}
+              <Save size={16} /> {isNew ? 'Create section' : `Publish v${(meta?.latestVersion ?? 0) + 1}`}
             </button>
           </div>
         )}
@@ -290,7 +301,7 @@ export function TemplateEditor() {
             {!items.length && (
               <button className="drop-zone" onClick={() => choose('insert')} disabled={!admin}>
                 <FilePlus2 size={22} />
-                Upload a PDF to start this template
+                Upload a PDF to start this section
               </button>
             )}
           </div>
@@ -309,6 +320,13 @@ export function TemplateEditor() {
               <div className="field">
                 <label>Title</label>
                 <input value={form.title} disabled={!admin} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Document type</label>
+                <select value={form.docType} disabled={!admin} onChange={(e) => setForm({ ...form, docType: e.target.value as DocType })}>
+                  <option value="text">Text only</option>
+                  <option value="engineering">Engineering (can carry a bill of materials)</option>
+                </select>
               </div>
               <div className="field">
                 <label>Category</label>
@@ -369,6 +387,43 @@ export function TemplateEditor() {
                   {link.match !== 'always' && <ConditionEditor value={link.conditions} onChange={(c) => setLink({ ...link, conditions: c })} />}
                 </>
               )}
+            </div>
+          )}
+
+          {form.docType === 'engineering' && (
+            <div className="card">
+              <BomEditor
+                lines={bom}
+                readOnly={!admin}
+                dirty={bomDirty}
+                onChange={(l) => {
+                  setBom(l);
+                  setBomDirty(true);
+                }}
+                onImport={(text) => {
+                  const parsed = parseBomCsv(text);
+                  if (parsed.errors.length) toast('error', parsed.errors.slice(0, 3).join(' · '));
+                  if (parsed.lines.length) {
+                    setBom(parsed.lines);
+                    setBomDirty(true);
+                    toast('ok', `${parsed.lines.length} BOM lines imported — save to keep them`);
+                  }
+                }}
+                onSave={
+                  isNew
+                    ? undefined
+                    : async () => {
+                        try {
+                          await api.setBom(meta!.templateId, bom);
+                          setBomDirty(false);
+                          toast('ok', `Bill of materials saved on v${meta!.latestVersion}`);
+                        } catch (e) {
+                          toast('error', (e as Error).message);
+                        }
+                      }
+                }
+                fileName={`${form.templateId || 'section'} BOM.csv`}
+              />
             </div>
           )}
 

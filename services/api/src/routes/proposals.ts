@@ -24,6 +24,7 @@ import {
 } from '@proposal/shared';
 import { ddb, env, getObjectBytes, nowIso, presignGet, s3, sqs } from '../lib/aws';
 import { resolveProject } from './clients';
+import { getProduct, productPages } from './products';
 import { requireRole, type User } from '../lib/auth';
 import { badRequest, conflict, ifMatch, json, notFound, parseBody, type Event, type Result } from '../lib/http';
 import {
@@ -83,9 +84,10 @@ async function checkIntake(raw: unknown): Promise<IntakeAnswers> {
 
 export async function createProposal(event: Event, user: User): Promise<Result> {
   requireRole(user, 'Editor');
-  const body = parseBody<{ answers?: IntakeAnswers; name?: string; templateSetId?: string; clientId?: string; projectId?: string }>(event);
+  const body = parseBody<{ answers?: IntakeAnswers; name?: string; templateSetId?: string; clientId?: string; projectId?: string; productTemplateId?: string }>(event);
+  const product = body.productTemplateId ? await getProduct(String(body.productTemplateId)) : undefined;
   const answers = await checkIntake(body.answers ?? {});
-  const templateSetId = (await getProposalTemplate(String(body.templateSetId || DEFAULT_TEMPLATE_SET))).templateSetId;
+  const templateSetId = (await getProposalTemplate(String(body.templateSetId || product?.ruleSetId || DEFAULT_TEMPLATE_SET))).templateSetId;
   const link = body.clientId && body.projectId ? await resolveProject(String(body.clientId), String(body.projectId)) : {};
   const id = randomUUID();
   const ts = nowIso();
@@ -101,8 +103,9 @@ export async function createProposal(event: Event, user: User): Promise<Result> 
     lockVersion: 1,
     templateSetId,
     ...link,
+    ...(product ? { productTemplateId: product.productTemplateId, combinedBom: product.combinedBom ?? 'appendix' } : { combinedBom: 'appendix' as const }),
     sections: [],
-    pages: [],
+    pages: product ? await productPages(product) : [],
     includeGeneratedCover: false,
     createdAt: ts,
     updatedAt: ts,
@@ -274,13 +277,21 @@ async function checkPages(proposalId: string, raw: unknown): Promise<PageRef[]> 
 export async function savePages(id: string, event: Event, user: User): Promise<Result> {
   requireRole(user, 'Editor');
   const expected = ifMatch(event);
-  const body = parseBody<{ pages?: unknown; includeGeneratedCover?: boolean }>(event);
+  const body = parseBody<{ pages?: unknown; includeGeneratedCover?: boolean; combinedBom?: string; productTemplateId?: string }>(event);
+  const combinedBom = body.combinedBom === 'top' || body.combinedBom === 'none' || body.combinedBom === 'appendix' ? body.combinedBom : undefined;
   await getProposal(id);
   const pages = await checkPages(id, body.pages);
   try {
     await ddb.send(
       new TransactWriteCommand({
-        TransactItems: [bumpMeta(id, expected, user, { pages, includeGeneratedCover: Boolean(body.includeGeneratedCover) })],
+        TransactItems: [
+          bumpMeta(id, expected, user, {
+            pages,
+            includeGeneratedCover: Boolean(body.includeGeneratedCover),
+            ...(combinedBom ? { combinedBom } : {}),
+            ...(body.productTemplateId ? { productTemplateId: String(body.productTemplateId).slice(0, 60) } : {}),
+          }),
+        ],
       }),
     );
   } catch (e) {
@@ -346,6 +357,7 @@ export async function compile(id: string, event: Event, user: User): Promise<Res
     sections: [],
     pages,
     templateSetId: proposal.templateSetId,
+    combinedBom: proposal.combinedBom ?? 'none',
     includeGeneratedCover: proposal.includeGeneratedCover,
     createdBy: user.name,
     createdAt: ts,

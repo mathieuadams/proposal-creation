@@ -7,3 +7,4 @@ import type { RuleSet } from './types';
 
 export const defaultRules = rules as RuleSet;
 export * from './keys';
+export * from './bom';

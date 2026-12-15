@@ -258,3 +258,23 @@ fieldset.card legend { cursor: pointer; font-weight: 600; padding: 0 6px; }
 .grip { cursor: grab; color: var(--muted); display: inline-flex; padding: 2px; border-radius: 4px; }
 .grip:hover { background: var(--line-2); color: var(--ink); }
 .block.drop-block { box-shadow: 0 -3px 0 0 var(--accent); }
+.control-strip { margin: 10px 0 4px; padding: 8px 10px; background: #fafbfc; border: 1px solid var(--line); border-radius: 10px; }
+.control-strip select { width: auto; padding: 5px 8px; }
+.table-scroll { max-height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+tr.shared-part td { background: #f5f3ff; }
+.bom-table { display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow: auto; }
+.bom-row { display: grid; grid-template-columns: 1.3fr 1fr 64px 24px; gap: 4px; align-items: center; }
+.bom-row input { padding: 5px 6px; font-size: 12.5px; }
+.bom-row.head { padding: 0 2px; }
+.prod-card { display: block; width: 100%; text-align: left; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px; margin-bottom: 8px; border-radius: var(--radius); box-shadow: var(--shadow); }
+.prod-card.on { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(99, 102, 241, .15); }
+.sec-list { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.sec-list li { display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: grab; }
+.sec-list li.dragging { opacity: .4; }
+.pages-input { width: 120px !important; padding: 3px 6px; font-size: 12px; }
+.pick-list { display: flex; flex-direction: column; gap: 6px; max-height: 55vh; overflow: auto; padding: 4px; }
+.pick { padding: 6px 8px; border-radius: 8px; }
+.pick:hover { background: var(--line-2); }
+.choice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.choice { flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px; }
+.choice.on { border-color: var(--accent); background: var(--accent-soft); }

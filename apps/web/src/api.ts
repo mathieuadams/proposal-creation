@@ -1,6 +1,9 @@
 import { APPENDIX_PREFIX } from '@proposal/shared';
 import type {
   AppendixDoc,
+  BomLine,
+  BomPlacement,
+  ProductTemplate,
   Client,
   FeedItem,
   Project,
@@ -75,7 +78,7 @@ export const api = {
   schema: () => call<IntakeSchema>('GET', '/intake/schema'),
   listProposals: (q: { scope?: 'mine' | 'all'; status?: string; cursor?: string }) =>
     call<{ items: Proposal[]; cursor: string | null }>('GET', `/proposals?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`),
-  createProposal: (body: { answers: IntakeAnswers; name?: string; templateSetId?: string; clientId?: string; projectId?: string }) =>
+  createProposal: (body: { answers: IntakeAnswers; name?: string; templateSetId?: string; clientId?: string; projectId?: string; productTemplateId?: string }) =>
     call<{ proposal: Proposal }>('POST', '/proposals', body),
   setProject: (id: string, clientId: string, projectId: string, lock: number) =>
     call<{ proposal: Proposal }>('PUT', `/proposals/${id}/project`, { clientId, projectId }, lock),
@@ -87,8 +90,13 @@ export const api = {
   saveSchema: (fields: IntakeSchema['fields'], expectedVersion: number) => call<IntakeSchema>('PUT', '/intake/schema', { fields, expectedVersion }),
   setProposalTemplate: (id: string, templateSetId: string, lock: number) =>
     call<{ proposal: Proposal }>('PUT', `/proposals/${id}/proposal-template`, { templateSetId }, lock),
-  savePages: (id: string, pages: PageRef[], includeGeneratedCover: boolean, lock: number) =>
-    call<{ proposal: Proposal }>('PUT', `/proposals/${id}/pages`, { pages, includeGeneratedCover }, lock),
+  savePages: (id: string, pages: PageRef[], includeGeneratedCover: boolean, lock: number, extra: { combinedBom?: BomPlacement; productTemplateId?: string } = {}) =>
+    call<{ proposal: Proposal }>('PUT', `/proposals/${id}/pages`, { pages, includeGeneratedCover, ...extra }, lock),
+  products: () => call<{ items: ProductTemplate[] }>('GET', '/product-templates'),
+  product: (id: string) => call<{ template: ProductTemplate }>('GET', `/product-templates/${id}`),
+  createProduct: (body: Partial<ProductTemplate> & { productTemplateId: string; copyFrom?: string }) => call<{ template: ProductTemplate }>('POST', '/product-templates', body),
+  updateProduct: (id: string, body: Partial<ProductTemplate> & { expectedUpdatedAt?: string }) => call<{ template: ProductTemplate }>('PUT', `/product-templates/${id}`, body),
+  setBom: (id: string, lines: BomLine[], version?: number) => call<{ lines: BomLine[] }>('PUT', `/templates/${id}/bom`, { lines, version }),
   appendix: (id: string) => call<{ items: AppendixDoc[] }>('GET', `/proposals/${id}/appendix`),
   appendixUploadUrl: (id: string) => call<{ uploadKey: string; url: string }>('POST', `/proposals/${id}/appendix/upload-url`),
   createAppendix: (id: string, body: { kind: 'upload' | 'text'; title: string; text?: string; uploadKey?: string }) =>

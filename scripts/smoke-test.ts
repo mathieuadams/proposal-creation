@@ -82,7 +82,7 @@ const appx = await call<{ doc: { docId: string; version: number; pageCount: numb
 });
 const layout = [...sel.pages, { src: `APPX:${appx.doc.docId}`, v: appx.doc.version, p: 1, r: 'manual' }];
 
-const saved = await call<P>('PUT', `/proposals/${id}/pages`, { pages: layout, includeGeneratedCover: false }, { 'if-match': String(created.proposal.lockVersion) });
+const saved = await call<P>('PUT', `/proposals/${id}/pages`, { pages: layout, includeGeneratedCover: false, combinedBom: 'appendix' }, { 'if-match': String(created.proposal.lockVersion) });
 
 // Stale write must be rejected.
 const stale = await fetch(`${apiBase}/proposals/${id}/pages`, {
@@ -109,9 +109,13 @@ const dl = await call<{ url: string; pageCount: number; sectionPages: { template
   `/proposals/${id}/versions/${job.version}/download`,
 );
 const pdf = await PDFDocument.load(await (await fetch(dl.url)).arrayBuffer(), { ignoreEncryption: true });
-if (pdf.getPageCount() !== 77) throw new Error(`Expected 77 pages (76 + appendix), got ${pdf.getPageCount()}`);
+const bomBlock = dl.sectionPages.find((s) => s.templateId === 'COMBINED-BOM');
+if (!bomBlock) throw new Error('Combined BOM missing (DWG-01 and DWG-02 carry sample BOMs)');
+const bomPages = bomBlock.to - bomBlock.from + 1;
+if (pdf.getPageCount() !== 77 + bomPages) throw new Error(`Expected ${77 + bomPages} pages (76 + appendix + BOM), got ${pdf.getPageCount()}`);
+if (bomBlock.to !== pdf.getPageCount()) throw new Error('Combined BOM should be the last pages (appendix placement)');
 const ign = dl.sectionPages.find((s) => s.templateId === 'SDD-08-IGNITION');
 if (ign?.from !== 23 || ign?.to !== 42) throw new Error(`Ignition section at ${JSON.stringify(ign)}, expected 23–42`);
 
 await call('PUT', `/proposals/${id}/status`, { status: 'Archived' }, { 'if-match': String(saved.proposal.lockVersion + 1) });
-log('Smoke test passed: 76 template pages + 1 appendix page, Ignition on 23–42, stale write rejected');
+log('Smoke test passed: 76 template pages + appendix + combined BOM, Ignition on 23–42, stale write rejected');

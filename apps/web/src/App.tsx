@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom';
-import { FileStack, FolderKanban, LogOut, SlidersHorizontal } from 'lucide-react';
+import { FileStack, FolderKanban, LayoutTemplate, LogOut, SlidersHorizontal } from 'lucide-react';
 import type { IntakeSchema } from '@proposal/shared';
 import { api, type Me } from './api';
 import { logout } from './auth';
@@ -11,6 +11,7 @@ import { ProposalPage } from './pages/ProposalPage';
 import { TemplatesPage } from './pages/TemplatesPage';
 import { TemplateEditor } from './pages/TemplateEditor';
 import { RuleCreationPage } from './pages/RuleCreationPage';
+import { ProductTemplatesPage } from './pages/ProductTemplatesPage';
 
 interface Session {
   me: Me;
@@ -63,7 +64,10 @@ export function App() {
                   <FolderKanban size={18} /> Proposals
                 </NavLink>
                 <NavLink to="/templates">
-                  <FileStack size={18} /> Template library
+                  <LayoutTemplate size={18} /> Templates
+                </NavLink>
+                <NavLink to="/sections">
+                  <FileStack size={18} /> Section library
                 </NavLink>
                 <NavLink to="/rules">
                   <SlidersHorizontal size={18} /> Rule creation
@@ -86,9 +90,10 @@ export function App() {
               <Routes>
                 <Route path="/" element={<ProposalList />} />
                 <Route path="/p/:id/*" element={<ProposalPage />} />
-                <Route path="/templates" element={<TemplatesPage />} />
-                <Route path="/templates/new" element={<TemplateEditor />} />
-                <Route path="/templates/:templateId" element={<TemplateEditor />} />
+                <Route path="/templates/*" element={<ProductTemplatesPage />} />
+                <Route path="/sections" element={<TemplatesPage />} />
+                <Route path="/sections/new" element={<TemplateEditor />} />
+                <Route path="/sections/:templateId" element={<TemplateEditor />} />
                 <Route path="/rules/*" element={<RuleCreationPage />} />
                 <Route path="*" element={<div className="empty">Page not found.</div>} />
               </Routes>

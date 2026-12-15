@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Activity, Plus, Search } from 'lucide-react';
-import type { Client, FeedItem, Proposal, ProposalTemplate } from '@proposal/shared';
+import type { Client, FeedItem, ProductTemplate, Proposal, ProposalTemplate } from '@proposal/shared';
 import { api } from '../api';
 import { useSession } from '../App';
 import { Skeleton, StatusPill, timeAgo, usePolling, useToast } from '../ui';
@@ -207,6 +207,8 @@ function NewProposal({ onClose }: { onClose: () => void }) {
   const toast = useToast();
   const [sets, setSets] = useState<ProposalTemplate[]>([]);
   const [setId, setSetId] = useState('');
+  const [products, setProducts] = useState<ProductTemplate[]>([]);
+  const [productId, setProductId] = useState('');
   const [link, setLink] = useState<{ clientId: string; projectId: string; projectName: string } | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -214,8 +216,9 @@ function NewProposal({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     api.proposalTemplates().then((r) => {
       setSets(r.items);
-      setSetId(r.items[0]?.templateSetId ?? '');
+      setSetId((cur) => cur || r.items[0]?.templateSetId || '');
     }, () => undefined);
+    api.products().then((r) => setProducts(r.items.sort((a, b) => a.name.localeCompare(b.name))), () => undefined);
   }, []);
 
   async function create() {
@@ -226,6 +229,7 @@ function NewProposal({ onClose }: { onClose: () => void }) {
         answers: name ? { projectName: name } : {},
         name: name || link.projectName,
         templateSetId: setId || undefined,
+        productTemplateId: productId || undefined,
         clientId: link.clientId,
         projectId: link.projectId,
       });
@@ -248,6 +252,28 @@ function NewProposal({ onClose }: { onClose: () => void }) {
       <div className="field">
         <label>Proposal name</label>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Defaults to the project name" />
+      </div>
+      <div className="field">
+        <label>Template (the product tier this proposal starts from)</label>
+        <div className="choice-grid">
+          <button className={`choice ${productId === '' ? 'on' : ''}`} onClick={() => setProductId('')}>
+            <strong>Blank</strong>
+            <span className="muted xsmall">Pages come from the intake form rules</span>
+          </button>
+          {products.map((p) => (
+            <button
+              key={p.productTemplateId}
+              className={`choice ${productId === p.productTemplateId ? 'on' : ''}`}
+              onClick={() => {
+                setProductId(p.productTemplateId);
+                if (p.ruleSetId) setSetId(p.ruleSetId);
+              }}
+            >
+              <strong>{p.name}</strong>
+              <span className="muted xsmall">{p.sections.length} sections</span>
+            </button>
+          ))}
+        </div>
       </div>
       <div className="field">
         <label>Rule set (drives page selection from the intake form)</label>
