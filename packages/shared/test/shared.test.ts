@@ -192,7 +192,7 @@ describe('bill of materials', () => {
   });
   it('accepts loose headers and reports bad quantities', () => {
     const r = parseBomCsv('MPN;Mfr;Quantity\nX1;Acme;3\nX2;Acme;lots');
-    expect(r.lines).toEqual([{ partNumber: 'X1', manufacturer: 'Acme', description: '', qty: 3 }]);
+    expect(r.lines).toEqual([{ partNumber: 'X1', manufacturer: 'Acme', description: '', qty: 3, major: false }]);
     expect(r.errors).toHaveLength(1);
   });
 });
@@ -238,5 +238,27 @@ describe('intake sections', () => {
     expect(sectionVisible('pv', { siteType: 'Hybrid' })).toBe(true);
     expect(sectionVisible('bess', {})).toBe(true);
     expect(sectionVisible('met', { siteType: 'BESS' })).toBe(true);
+  });
+});
+
+describe('major components', () => {
+  it('takes the Category column, else the description', async () => {
+    const r = parseBomRows([
+      ['Part Number', 'Description', 'Qty', 'Category'],
+      ['A', 'Terminal block', 10, 'Major'],
+      ['B', 'Industrial Ethernet switch', 1, 'Material'],
+    ]);
+    expect(r.lines.map((l) => l.major)).toEqual([true, false]);
+    const guess = parseBomRows([['Part Number', 'Description', 'Qty'], ['C', 'FortiGate firewall', 1], ['D', 'Patch cord', 4], ['E', 'Smart-UPS 1500 VA', 1]]);
+    expect(guess.lines.map((l) => l.major)).toEqual([true, false, true]);
+  });
+  it('puts major components in their own PDF table', async () => {
+    const read = (n: string) => readFileSync(join(seedDir, '..', 'boms', `${n}.csv`), 'utf8');
+    const rows = aggregateBom([{ src: 'DWG-02-RACK', lines: parseBomCsv(read('DWG-02-RACK')).lines }]);
+    const md = bomMarkdown(rows);
+    expect(md.indexOf('## Major components') < md.indexOf('## Materials and accessories')).toBe(true);
+    expect(rows.filter((x) => x.major).map((x) => x.partNumber).sort()).toEqual(['C9300-24T-A', 'FG-100F', 'IE-3100-8T2C-E', 'SEL-3355', 'SEL-3555', 'SMT1500RM2U']);
+    // Lines saved before the flag existed fall back to the description.
+    expect(aggregateBom([{ src: 'X', lines: [{ partNumber: 'P', manufacturer: 'M', description: 'Core switch', qty: 1 }] }])[0]!.major).toBe(true);
   });
 });

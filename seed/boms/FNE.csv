@@ -1,8 +1,8 @@
-Part Number,Manufacturer,Description,Qty,Unit
-IE-3100-8T2C-E,Cisco,Catalyst IE3100 industrial Ethernet switch,1,ea
-QUINT4-PS/1AC/24DC/5,Phoenix Contact,24 VDC 5 A DIN-rail power supply,1,ea
-PLT-SEC-T3-120-FM,Phoenix Contact,Surge protection plug 120 VAC,1,ea
-A-24H2006SSLP,nVent Hoffman,NEMA 4X stainless enclosure 24x20x6,1,ea
-UT 4,Phoenix Contact,Feed-through terminal block 4 mm2,10,ea
-FP-LCLC-SM-1M,Generic,Fiber patch cord LC-LC duplex singlemode 1 m,2,ea
-FSB-12-LC,Generic,12-port LC fiber splice/patch box DIN-rail,1,ea
+Part Number,Manufacturer,Description,Qty,Unit,Category
+IE-3100-8T2C-E,Cisco,Catalyst IE3100 industrial Ethernet switch,1,ea,Major
+QUINT4-PS/1AC/24DC/5,Phoenix Contact,24 VDC 5 A DIN-rail power supply,1,ea,Material
+PLT-SEC-T3-120-FM,Phoenix Contact,Surge protection plug 120 VAC,1,ea,Material
+A-24H2006SSLP,nVent Hoffman,NEMA 4X stainless enclosure 24x20x6,1,ea,Material
+UT 4,Phoenix Contact,Feed-through terminal block 4 mm2,10,ea,Material
+FP-LCLC-SM-1M,Generic,Fiber patch cord LC-LC duplex singlemode 1 m,2,ea,Material
+FSB-12-LC,Generic,12-port LC fiber splice/patch box DIN-rail,1,ea,Material
