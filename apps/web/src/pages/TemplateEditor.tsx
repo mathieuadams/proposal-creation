@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, FilePlus2, Replace, Save, Trash2 } from 'lucide-react';
 import { countPages, parseBomCsv, type BomLine, type Condition, type DocType, type ProposalTemplate, type TemplateMeta, type TemplateVersion } from '@proposal/shared';
 import { BomEditor } from '../components/BomEditor';
@@ -18,6 +18,8 @@ const nextKey = () => `k${++seq}`;
 export function TemplateEditor() {
   const { templateId: routeId } = useParams();
   const isNew = !routeId;
+  const [params] = useSearchParams();
+  const returnTo = params.get('returnTo');
   const nav = useNavigate();
   const toast = useToast();
   const { me } = useSession();
@@ -25,7 +27,7 @@ export function TemplateEditor() {
 
   const [meta, setMeta] = useState<TemplateMeta | null>(null);
   const [versions, setVersions] = useState<TemplateVersion[]>([]);
-  const [form, setForm] = useState({ templateId: '', title: '', category: 'design', owningTeam: 'Engineering', defaultOrder: '1000', kind: 'section', docType: 'text' as DocType });
+  const [form, setForm] = useState({ templateId: (params.get('id') ?? '').toUpperCase(), title: params.get('title') ?? '', category: 'design', owningTeam: 'Engineering', defaultOrder: '1000', kind: 'section', docType: 'text' as DocType });
   const [bom, setBom] = useState<BomLine[]>([]);
   const [bomDirty, setBomDirty] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
@@ -170,7 +172,8 @@ export function TemplateEditor() {
       toast('ok', `${r.template.templateId} v${r.template.latestVersion} published (${r.template.pageCount} pages)${r.linkedRule ? ` · rule ${r.linkedRule.id} added` : ''}`);
       setDirty(false);
       setUploads(new Map());
-      if (isNew) nav(`/sections/${r.template.templateId}`, { replace: true });
+      if (isNew && returnTo) nav(returnTo);
+      else if (isNew) nav(`/sections/${r.template.templateId}`, { replace: true });
       else {
         const d = await api.template(templateId);
         setMeta(d.template);
@@ -209,8 +212,8 @@ export function TemplateEditor() {
     <section>
       <header className="page-head">
         <div>
-          <button className="link small" onClick={() => nav('/sections')}>
-            <ArrowLeft size={14} /> Section library
+          <button className="link small" onClick={() => nav(returnTo ?? '/sections')}>
+            <ArrowLeft size={14} /> {returnTo ? 'Back to rules' : 'Section library'}
           </button>
           <h1>{isNew ? 'New section' : `${meta!.templateId} — ${meta!.title}`}</h1>
           {!isNew && (
