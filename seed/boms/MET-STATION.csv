@@ -1,9 +1,9 @@
-Part Number,Manufacturer,Description,Qty,Unit
-CR1000XE,Campbell Scientific,Measurement and control datalogger,1,ea
-SMP10-A,Kipp & Zonen,Smart pyranometer (GHI and POA),3,ea
-WXT536,Vaisala,Weather transmitter (wind/temp/RH/rain/pressure),1,ea
-CS241,Campbell Scientific,Back-of-module temperature sensor,2,ea
-ENC16/18,Campbell Scientific,NEMA 4X fiberglass enclosure 16x18,1,ea
-BP24,Campbell Scientific,24 Ah battery backup with charger,1,ea
-QUINT4-PS/1AC/24DC/5,Phoenix Contact,24 VDC 5 A DIN-rail power supply,1,ea
-FP-LCLC-SM-1M,Generic,Fiber patch cord LC-LC duplex singlemode 1 m,2,ea
+Part Number,Manufacturer,Description,Qty,Unit,Category
+CR1000XE,Campbell Scientific,Measurement and control datalogger,1,ea,Major
+SMP10-A,Kipp & Zonen,Smart pyranometer (GHI and POA),3,ea,Major
+WXT536,Vaisala,Weather transmitter (wind/temp/RH/rain/pressure),1,ea,Major
+CS241,Campbell Scientific,Back-of-module temperature sensor,2,ea,Material
+ENC16/18,Campbell Scientific,NEMA 4X fiberglass enclosure 16x18,1,ea,Material
+BP24,Campbell Scientific,24 Ah battery backup with charger,1,ea,Material
+QUINT4-PS/1AC/24DC/5,Phoenix Contact,24 VDC 5 A DIN-rail power supply,1,ea,Material
+FP-LCLC-SM-1M,Generic,Fiber patch cord LC-LC duplex singlemode 1 m,2,ea,Material

@@ -70,6 +70,8 @@ export interface BomLine {
   description: string;
   qty: number;
   unit?: string;
+  /** Major component (equipment) vs. materials and accessories. From the spreadsheet, else by description. */
+  major?: boolean;
 }
 
 export type BomPlacement = 'none' | 'top' | 'appendix';
