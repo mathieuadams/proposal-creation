@@ -17,6 +17,7 @@ import {
   countPages,
   defaultRules,
   keys,
+  libraryCategory,
   pad,
   parseBomCsv,
   renderTextDoc,
@@ -24,6 +25,7 @@ import {
   type BomLine,
   type ProductTemplate,
   type ProposalTemplate,
+  type SectionGroup,
   type TemplateMeta,
   type TemplateVersion,
 } from '@proposal/shared';
@@ -156,4 +158,37 @@ for (const pt of products) {
     log(`skip template ${pt.productTemplateId} (exists)`);
   }
 }
+// Library sections (groups of subsections). Created once; sections are filed into them once (seedGrouped),
+// so moving a subsection in the app is never undone. Old free-text categories are mapped to the fixed list.
+const GROUPS: (Omit<SectionGroup, 'createdAt' | 'createdBy'> & { match: (id: string) => boolean })[] = [
+  { groupId: '00000000-0000-4000-8000-000000000001', name: 'System design description', category: 'Engineering and Design', order: 10, match: (id) => /^SDD-(0\d|1[0-2])-/.test(id) },
+  { groupId: '00000000-0000-4000-8000-000000000002', name: 'Design', category: 'Engineering and Design', order: 20, match: (id) => id === 'SDD-13-MET-STATION' },
+  { groupId: '00000000-0000-4000-8000-000000000003', name: 'Drawings', category: 'Engineering and Design', order: 30, match: (id) => id.startsWith('DWG-') },
+];
+for (const { match: _m, ...g } of GROUPS) {
+  try {
+    await ddb.send(
+      new PutCommand({
+        TableName: T,
+        Item: { ...keys.sectionGroup(g.groupId), GSI2PK: 'LIBGROUP', GSI2SK: `${g.category}#${pad(g.order, 6)}#${g.groupId}`, ...g, createdAt: new Date().toISOString(), createdBy: 'seed' },
+        ConditionExpression: 'attribute_not_exists(PK)',
+      }),
+    );
+    log(`created library section ${g.name}`);
+  } catch (e) {
+    if ((e as { name?: string }).name !== 'ConditionalCheckFailedException') throw e;
+  }
+}
+for (const m of [...manifest, ...generated]) {
+  const t = await get<TemplateMeta & { seedGrouped?: boolean }>(keys.template(m.templateId));
+  if (!t) continue;
+  const g = GROUPS.find((x) => x.match(m.templateId));
+  if (g && !t.seedGrouped && !t.groupId) {
+    await set(keys.template(m.templateId), 'SET groupId = :g, category = :c, seedGrouped = :t', { ':g': g.groupId, ':c': g.category, ':t': true });
+    log(`filed ${m.templateId} under ${g.name}`);
+  } else if (libraryCategory(t.category) !== t.category) {
+    await set(keys.template(m.templateId), 'SET category = :c', { ':c': libraryCategory(t.category) });
+  }
+}
+
 log('Seed complete');

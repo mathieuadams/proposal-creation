@@ -220,6 +220,25 @@ export class ProposalStack extends Stack {
     docs.grantReadWrite(api);
     docs.grantDelete(api);
     queue.grantSendMessages(api);
+    // User management (Admin page): create accounts, reset passwords, set roles.
+    api.addEnvironment('USER_POOL_ID', pool.userPoolId);
+    api.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: [
+          'cognito-idp:ListUsers',
+          'cognito-idp:ListUsersInGroup',
+          'cognito-idp:AdminGetUser',
+          'cognito-idp:AdminCreateUser',
+          'cognito-idp:AdminSetUserPassword',
+          'cognito-idp:AdminEnableUser',
+          'cognito-idp:AdminDisableUser',
+          'cognito-idp:AdminListGroupsForUser',
+          'cognito-idp:AdminAddUserToGroup',
+          'cognito-idp:AdminRemoveUserFromGroup',
+        ],
+        resources: [pool.userPoolArn],
+      }),
+    );
 
     const worker = new nodejs.NodejsFunction(this, 'CompileWorkerFn', {
       ...common,
