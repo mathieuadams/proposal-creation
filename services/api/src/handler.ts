@@ -113,7 +113,7 @@ export async function handler(event: Event): Promise<Result> {
       pathMatched = true;
       if (m !== method) continue;
       const res = await fn(event, user, match.slice(1));
-      if (method !== 'GET' && res.statusCode < 300) await logLibraryActivity(method, path, event, user, match.slice(1));
+      if (method !== 'GET' && (res.statusCode ?? 200) < 300) await logLibraryActivity(method, path, event, user, match.slice(1));
       return res;
     }
     return json(pathMatched ? 405 : 404, { message: pathMatched ? 'Method not allowed' : 'Not found' });
