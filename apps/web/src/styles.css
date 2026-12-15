@@ -288,3 +288,6 @@ a.link-badge:hover { filter: brightness(.95); text-decoration: underline; }
 .modal.wide .editor-grid { grid-template-columns: minmax(0, 1fr) 300px; }
 .modal.wide .page-head h1 { font-size: 18px; }
 .modal.wide { width: min(1280px, 97vw); }
+.bom-source { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.small-table { max-height: 300px; }
+.small-table .grid td, .small-table .grid th { padding: 6px 8px; font-size: 12.5px; }

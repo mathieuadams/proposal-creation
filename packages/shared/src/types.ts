@@ -104,6 +104,16 @@ export interface TemplateVersion {
   createdAt: string;
   /** Engineering sections: parts this section's design calls for. */
   bom?: BomLine[];
+  /** Where the BOM came from (the imported spreadsheet). */
+  bomSource?: BomSource;
+}
+
+export interface BomSource {
+  fileName: string;
+  sheet?: string;
+  rows: number;
+  importedBy?: string;
+  importedAt?: string;
 }
 
 export interface SectionRef {

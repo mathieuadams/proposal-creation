@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, FilePlus2, Replace, Save, Trash2 } from 'lucide-react';
-import { countPages, parseBomCsv, type BomLine, type Condition, type DocType, type ProposalTemplate, type TemplateMeta, type TemplateVersion } from '@proposal/shared';
+import { countPages, type BomLine, type BomSource, type Condition, type DocType, type ProposalTemplate, type TemplateMeta, type TemplateVersion } from '@proposal/shared';
 import { BomEditor } from '../components/BomEditor';
 import { clearBomCache } from '../bomBundle';
 import { api, templateBytes } from '../api';
@@ -36,6 +36,7 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
   const [form, setForm] = useState({ templateId: (params.get('id') ?? '').toUpperCase(), title: params.get('title') ?? '', category: 'design', owningTeam: 'Engineering', defaultOrder: '1000', kind: 'section', docType: 'text' as DocType });
   const [bom, setBom] = useState<BomLine[]>([]);
   const [bomDirty, setBomDirty] = useState(false);
+  const [bomSource, setBomSource] = useState<BomSource | { fileName: string; sheet?: string } | undefined>(undefined);
   const [items, setItems] = useState<Item[]>([]);
   const [baseVersion, setBaseVersion] = useState(0);
   const [uploads, setUploads] = useState<Map<string, Upload>>(new Map());
@@ -82,7 +83,9 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
           docType: r.template.docType ?? 'text',
         });
         setMult({ fields: r.template.bomMultiplierFields ?? [], unit: r.template.bomUnitName ?? '' });
-        setBom(r.versions.find((x) => x.version === r.template.latestVersion)?.bom ?? []);
+        const latestV = r.versions.find((x) => x.version === r.template.latestVersion);
+        setBom(latestV?.bom ?? []);
+        setBomSource(latestV?.bomSource);
         setBomDirty(false);
         const latest = r.versions.find((x) => x.version === r.template.latestVersion);
         loadVersion(r.template.latestVersion, latest?.pageCount ?? r.template.pageCount ?? 0);
@@ -174,8 +177,8 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
         ),
         ...(linkOn && link.templateSetId ? { link: { templateSetId: link.templateSetId, match: link.match, conditions: link.conditions, pages: link.pages } } : {}),
       });
-      if (form.docType === 'engineering' && bomDirty && bom.length) {
-        await api.setBom(r.template.templateId, bom, r.template.latestVersion);
+      if (form.docType === 'engineering' && bomDirty && bom.length && bomSource) {
+        if (bomSource) await api.setBom(r.template.templateId, bom, bomSource, r.template.latestVersion);
         setBomDirty(false);
       }
       toast('ok', `${r.template.templateId} v${r.template.latestVersion} published (${r.template.pageCount} pages)${r.linkedRule ? ` · rule ${r.linkedRule.id} added` : ''}`);
@@ -440,36 +443,31 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
             <div className="card">
               <BomEditor
                 lines={bom}
+                source={bomSource}
                 readOnly={!admin}
-                dirty={bomDirty}
-                onChange={(l) => {
-                  setBom(l);
-                  setBomDirty(true);
-                }}
-                onImport={(text) => {
-                  const parsed = parseBomCsv(text);
-                  if (parsed.errors.length) toast('error', parsed.errors.slice(0, 3).join(' · '));
-                  if (parsed.lines.length) {
-                    setBom(parsed.lines);
+                pending={bomDirty}
+                onImport={async (r) => {
+                  if (r.errors.length) toast('error', r.errors.slice(0, 3).join(' · '));
+                  if (!r.lines.length) return;
+                  setBom(r.lines);
+                  setBomSource(r.source);
+                  if (isNew) {
                     setBomDirty(true);
-                    toast('ok', `${parsed.lines.length} BOM lines imported — save to keep them`);
+                    toast('ok', `${r.lines.length} parts read from ${r.source.fileName} — they are saved when you create the section`);
+                    return;
+                  }
+                  try {
+                    await api.setBom(meta!.templateId, r.lines, r.source);
+                    clearBomCache(meta!.templateId);
+                    setBomDirty(false);
+                    setBomSource({ ...r.source, rows: r.lines.length, importedBy: me.name, importedAt: new Date().toISOString() });
+                    toast('ok', `${r.lines.length} parts imported from ${r.source.fileName}${r.source.sheet ? ` (${r.source.sheet})` : ''} into v${meta!.latestVersion}`);
+                  } catch (e) {
+                    setBomDirty(true);
+                    toast('error', (e as Error).message);
                   }
                 }}
-                onSave={
-                  isNew
-                    ? undefined
-                    : async () => {
-                        try {
-                          await api.setBom(meta!.templateId, bom);
-                          clearBomCache(meta!.templateId);
-                          setBomDirty(false);
-                          toast('ok', `Bill of materials saved on v${meta!.latestVersion}`);
-                        } catch (e) {
-                          toast('error', (e as Error).message);
-                        }
-                      }
-                }
-                fileName={`${form.templateId || 'section'} BOM.csv`}
+                fileName={`${form.templateId || 'section'} BOM.xlsx`}
               />
             </div>
           )}

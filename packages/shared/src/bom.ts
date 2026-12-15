@@ -1,4 +1,5 @@
-import type { BomLine, IntakeAnswers, TemplateMeta } from './types';
+import type { BomLine, BomSource, IntakeAnswers, TemplateMeta } from './types';
+export type { BomSource };
 
 export interface CombinedBomRow {
   manufacturer: string;
@@ -63,26 +64,45 @@ const HEADERS: Record<keyof BomLine, string[]> = {
 };
 
 /** Parse a BOM from CSV/TSV text. Header row names are matched loosely (Part Number, Mfr, Qty, …). */
+/** Parse a BOM from CSV/TSV text. Header row names are matched loosely (Part Number, Mfr, Qty, …). */
 export function parseBomCsv(text: string): { lines: BomLine[]; errors: string[] } {
   const rows = text
     .replace(/\r\n/g, '\n')
     .split('\n')
     .map((l) => l.trimEnd())
-    .filter((l) => l.trim());
-  const errors: string[] = [];
+    .filter((l) => l.trim())
+    .map(splitCsv);
+  return parseBomRows(rows);
+}
+
+/**
+ * Parse BOM rows from a spreadsheet (cells as text or numbers). The header row is found in the first
+ * 20 rows, so title rows above the table are fine. Row numbers in errors match the spreadsheet.
+ */
+export function parseBomRows(rows: unknown[][]): { lines: BomLine[]; errors: string[]; headerRow?: number } {
+  const cell = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
   if (!rows.length) return { lines: [], errors: ['The file is empty'] };
-  const head = splitCsv(rows[0]!).map(norm);
-  const col = (k: keyof BomLine) => head.findIndex((h) => HEADERS[k].includes(h));
-  const idx = { partNumber: col('partNumber'), manufacturer: col('manufacturer'), description: col('description'), qty: col('qty'), unit: col('unit') };
-  if (idx.partNumber < 0 || idx.qty < 0) return { lines: [], errors: ['Header row needs at least "Part Number" and "Qty" columns'] };
+  let h = -1;
+  let idx = { partNumber: -1, manufacturer: -1, description: -1, qty: -1, unit: -1 };
+  for (let r = 0; r < Math.min(rows.length, 20) && h < 0; r++) {
+    const head = (rows[r] ?? []).map((c) => norm(cell(c)));
+    const col = (k: keyof BomLine) => head.findIndex((x) => HEADERS[k].includes(x));
+    const found = { partNumber: col('partNumber'), manufacturer: col('manufacturer'), description: col('description'), qty: col('qty'), unit: col('unit') };
+    if (found.partNumber >= 0 && found.qty >= 0) {
+      h = r;
+      idx = found;
+    }
+  }
+  if (h < 0) return { lines: [], errors: ['No header row with "Part Number" and "Qty" columns in the first 20 rows'] };
+  const errors: string[] = [];
   const lines: BomLine[] = [];
-  rows.slice(1).forEach((r, i) => {
-    const c = splitCsv(r);
+  rows.slice(h + 1).forEach((row, i) => {
+    const c = (row ?? []).map(cell);
     const pn = c[idx.partNumber] ?? '';
-    const qty = Number((c[idx.qty] ?? '').replace(/,/g, ''));
     if (!pn) return;
-    if (!Number.isFinite(qty) || qty < 0) {
-      errors.push(`Row ${i + 2}: quantity "${c[idx.qty] ?? ''}" is not a number`);
+    const qty = Number((c[idx.qty] ?? '').replace(/,/g, ''));
+    if (!Number.isFinite(qty) || qty < 0 || (c[idx.qty] ?? '') === '') {
+      errors.push(`Row ${h + i + 2}: quantity "${c[idx.qty] ?? ''}" for ${pn} is not a number`);
       return;
     }
     lines.push({
@@ -93,7 +113,7 @@ export function parseBomCsv(text: string): { lines: BomLine[]; errors: string[] 
       ...(idx.unit >= 0 && c[idx.unit] ? { unit: c[idx.unit]!.slice(0, 20) } : {}),
     });
   });
-  return { lines, errors };
+  return { lines, errors, headerRow: h + 1 };
 }
 
 /** Validate BOM lines coming from an API body. */

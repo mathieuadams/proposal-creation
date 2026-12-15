@@ -96,7 +96,8 @@ export const api = {
   product: (id: string) => call<{ template: ProductTemplate }>('GET', `/product-templates/${id}`),
   createProduct: (body: Partial<ProductTemplate> & { productTemplateId: string; copyFrom?: string }) => call<{ template: ProductTemplate }>('POST', '/product-templates', body),
   updateProduct: (id: string, body: Partial<ProductTemplate> & { expectedUpdatedAt?: string }) => call<{ template: ProductTemplate }>('PUT', `/product-templates/${id}`, body),
-  setBom: (id: string, lines: BomLine[], version?: number) => call<{ lines: BomLine[] }>('PUT', `/templates/${id}/bom`, { lines, version }),
+  setBom: (id: string, lines: BomLine[], source: { fileName: string; sheet?: string }, version?: number) =>
+    call<{ lines: BomLine[] }>('PUT', `/templates/${id}/bom`, { lines, source, version }),
   appendix: (id: string) => call<{ items: AppendixDoc[] }>('GET', `/proposals/${id}/appendix`),
   appendixUploadUrl: (id: string) => call<{ uploadKey: string; url: string }>('POST', `/proposals/${id}/appendix/upload-url`),
   createAppendix: (id: string, body: { kind: 'upload' | 'text'; title: string; text?: string; uploadKey?: string }) =>

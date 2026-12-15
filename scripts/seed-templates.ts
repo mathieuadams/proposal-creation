@@ -75,7 +75,7 @@ async function ensureSection(m: SectionSeed, loadBytes: () => Promise<Uint8Array
       log(`set ${m.templateId} BOM multiplier ${m.bomMultiplierFields.join(' + ')}`);
     }
     if (bom && latest && (!latest.bom || (!latest.bomUpdatedBy && JSON.stringify(latest.bom) !== JSON.stringify(bom)))) {
-      await set(keys.templateVersion(m.templateId, latest.version), 'SET bom = :b', { ':b': bom });
+      await set(keys.templateVersion(m.templateId, latest.version), 'SET bom = :b, bomSource = :s', { ':b': bom, ':s': { fileName: m.bom!.split('/').pop(), rows: bom.length, importedBy: 'seed' } });
       log(`sample BOM on ${m.templateId} v${latest.version} (${bom.length} lines)`);
     }
     log(`skip ${m.templateId} (exists, v${existing.latestVersion})`);
@@ -100,7 +100,7 @@ async function ensureSection(m: SectionSeed, loadBytes: () => Promise<Uint8Array
     status: 'active',
     pageCount,
   };
-  const tv: TemplateVersion = { templateId: m.templateId, version: 1, s3Key, pageCount, sha256, uploadedBy: 'seed', createdAt: ts, ...(bom ? { bom } : {}) };
+  const tv: TemplateVersion = { templateId: m.templateId, version: 1, s3Key, pageCount, sha256, uploadedBy: 'seed', createdAt: ts, ...(bom ? { bom, bomSource: { fileName: m.bom!.split('/').pop()!, rows: bom.length, importedBy: 'seed' } } : {}) };
   await ddb.send(
     new TransactWriteCommand({
       TransactItems: [
