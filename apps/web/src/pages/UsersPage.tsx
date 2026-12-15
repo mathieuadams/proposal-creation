@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { KeyRound, Plus, Search } from 'lucide-react';
-import type { AppUser, Role } from '@proposal/shared';
+import { Activity, KeyRound, Plus, Search } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import type { AppUser, Role, UserActivity } from '@proposal/shared';
 import { api } from '../api';
 import { useSession } from '../App';
 import { Modal, Skeleton, useToast } from '../ui';
@@ -17,6 +18,7 @@ export function UsersPage() {
   const [form, setForm] = useState({ email: '', name: '', role: 'Editor' as Role, sendEmail: true });
   const [secret, setSecret] = useState<{ email: string; password: string; created: boolean } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [act, setAct] = useState<{ user: AppUser; items: UserActivity[] | null } | null>(null);
 
   const load = useCallback(() => api.users().then((r) => setItems(r.items), (e: Error) => toast('error', e.message)), [toast]);
   useEffect(() => {
@@ -54,6 +56,17 @@ export function UsersPage() {
     if (r) setSecret({ email: u.email, password: r.temporaryPassword, created: false });
   }
 
+  async function showActivity(u: AppUser) {
+    setAct({ user: u, items: null });
+    try {
+      const r = await api.userActivity(u.username);
+      setAct({ user: u, items: r.items });
+    } catch (e) {
+      toast('error', (e as Error).message);
+      setAct(null);
+    }
+  }
+
   const shown = (items ?? []).filter((u) => `${u.email} ${u.name ?? ''} ${u.role}`.toLowerCase().includes(q.toLowerCase()));
 
   return (
@@ -84,6 +97,7 @@ export function UsersPage() {
                 <th>Name</th>
                 <th>Role</th>
                 <th>Status</th>
+                <th>Last active</th>
                 <th>Created</th>
                 <th />
               </tr>
@@ -114,8 +128,14 @@ export function UsersPage() {
                     <td className="small">
                       {!u.enabled ? 'Disabled' : u.status === 'FORCE_CHANGE_PASSWORD' ? 'Must set password' : u.status === 'CONFIRMED' ? 'Active' : u.status === 'EXTERNAL_PROVIDER' ? 'Single sign-on' : u.status}
                     </td>
+                    <td className="small" title={u.lastSeenAt ? new Date(u.lastSeenAt).toLocaleString() : ''}>
+                      {u.lastSeenAt ? ago(u.lastSeenAt) : <span className="muted">Never</span>}
+                    </td>
                     <td className="small muted">{u.createdAt ? new Date(u.createdAt).toLocaleDateString() : ''}</td>
                     <td className="row end">
+                      <button className="small" onClick={() => void showActivity(u)}>
+                        <Activity size={14} /> Activity
+                      </button>
                       {u.status !== 'EXTERNAL_PROVIDER' && (
                         <button className="small" disabled={!!busy} onClick={() => void reset(u)}>
                           <KeyRound size={14} /> Reset password
@@ -139,7 +159,7 @@ export function UsersPage() {
               })}
               {!shown.length && (
                 <tr>
-                  <td colSpan={6} className="empty">
+                  <td colSpan={7} className="empty">
                     No users match.
                   </td>
                 </tr>
@@ -183,6 +203,54 @@ export function UsersPage() {
         </Modal>
       )}
 
+      {act && (
+        <Modal title={`Activity — ${act.user.email}`} onClose={() => setAct(null)} wide>
+          <p className="muted small">
+            Last active {act.user.lastSeenAt ? `${ago(act.user.lastSeenAt)} (${new Date(act.user.lastSeenAt).toLocaleString()})` : 'never'}. Showing the latest 200 actions; history is kept for a year.
+          </p>
+          {act.items === null ? (
+            <Skeleton rows={6} />
+          ) : !act.items.length ? (
+            <div className="empty">No recorded activity yet.</div>
+          ) : (
+            <div className="activity-list">
+              <table className="grid">
+                <thead>
+                  <tr>
+                    <th>When</th>
+                    <th>What</th>
+                    <th>On</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {act.items.map((a, i) => (
+                    <tr key={i}>
+                      <td className="small nowrap" title={new Date(a.at).toLocaleString()}>
+                        {new Date(a.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                      </td>
+                      <td>{ACTIONS[a.action] ?? a.action}</td>
+                      <td className="small">
+                        {a.proposalId ? (
+                          <Link to={`/p/${a.proposalId}`} onClick={() => setAct(null)}>
+                            {describe(a) || 'Open proposal'}
+                          </Link>
+                        ) : a.action.startsWith('section') ? (
+                          <Link to={`/sections/${a.target}`} onClick={() => setAct(null)}>
+                            {a.target}
+                          </Link>
+                        ) : (
+                          a.target ?? describe(a)
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Modal>
+      )}
+
       {secret && (
         <Modal title={secret.created ? 'Account created' : 'Password reset'} onClose={() => setSecret(null)}>
           <p>
@@ -203,4 +271,54 @@ export function UsersPage() {
       )}
     </section>
   );
+}
+
+const ACTIONS: Record<string, string> = {
+  create: 'Created a proposal',
+  layout: 'Saved the proposal pages',
+  'proposal-template': 'Changed the rule set of a proposal',
+  'project-number': 'Set the project number',
+  status: 'Changed proposal status',
+  compile: 'Compiled a proposal',
+  extract: 'Extracted pages',
+  project: 'Moved a proposal to a client/project',
+  'appendix-add': 'Added an appendix document',
+  'appendix-update': 'Updated an appendix document',
+  'section-publish': 'Published a section version',
+  'section-settings': 'Changed section settings',
+  'section-bom': 'Imported a bill of materials',
+  'library-section-create': 'Created a library section',
+  'library-section-update': 'Edited a library section',
+  'library-section-delete': 'Deleted a library section',
+  categories: 'Changed the library categories',
+  'rules-create': 'Created a rule set',
+  'rules-save': 'Saved rules',
+  'template-create': 'Created a template',
+  'template-save': 'Saved a template',
+  'intake-fields': 'Changed the intake form fields',
+  'user-create': 'Created a user',
+  'user-role': 'Changed a user role',
+  'user-reset-password': 'Reset a password',
+  'user-enable': 'Enabled a user',
+  'user-disable': 'Disabled a user',
+};
+
+function describe(a: UserActivity): string {
+  const d = (a.detail ?? {}) as Record<string, unknown>;
+  if (d.number) return String(d.number);
+  if (d.status) return `Status: ${String(d.status)}`;
+  if (d.version) return `Version ${String(d.version)}`;
+  if (d.title) return String(d.title);
+  if (d.projectNumber) return `Project # ${String(d.projectNumber)}`;
+  if (d.role) return String(d.role);
+  return '';
+}
+
+function ago(iso: string): string {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 300) return 'Just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 30 * 86400) return `${Math.floor(s / 86400)} d ago`;
+  return new Date(iso).toLocaleDateString();
 }

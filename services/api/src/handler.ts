@@ -1,4 +1,5 @@
 import { getUser, type User } from './lib/auth';
+import { logActivity, touchSeen } from './lib/repo';
 import { HttpError, json, type Event, type Result } from './lib/http';
 import * as P from './routes/proposals';
 import * as T from './routes/templates';
@@ -82,6 +83,7 @@ const routes: [string, RegExp, Handler][] = [
   ['PUT', re(`/users/${USER}/role`), (e, u, [n]) => U.updateRole(dec(n), e, u)],
   ['PUT', re(`/users/${USER}/enabled`), (e, u, [n]) => U.setEnabled(dec(n), e, u)],
   ['POST', re(`/users/${USER}/reset-password`), (_e, u, [n]) => U.resetPassword(dec(n), u)],
+  ['GET', re(`/users/${USER}/activity`), (_e, u, [n]) => U.activity(dec(n), u)],
 
   ['GET', /^\/rules$/, () => T.getRules()],
   ['PUT', /^\/rules$/, (e, u) => T.publishRules(e, u)],
@@ -103,13 +105,16 @@ export async function handler(event: Event): Promise<Result> {
   const path = normalisePath(event.rawPath);
   try {
     const user = getUser(event);
+    await touchSeen(user);
     let pathMatched = false;
     for (const [m, pattern, fn] of routes) {
       const match = pattern.exec(path);
       if (!match) continue;
       pathMatched = true;
       if (m !== method) continue;
-      return await fn(event, user, match.slice(1));
+      const res = await fn(event, user, match.slice(1));
+      if (method !== 'GET' && res.statusCode < 300) await logLibraryActivity(method, path, event, user, match.slice(1));
+      return res;
     }
     return json(pathMatched ? 405 : 404, { message: pathMatched ? 'Method not allowed' : 'Not found' });
   } catch (e) {
@@ -117,4 +122,33 @@ export async function handler(event: Event): Promise<Result> {
     console.error(JSON.stringify({ level: 'error', path, method, error: (e as Error)?.stack ?? String(e) }));
     return json(500, { message: 'Internal error', requestId: event.requestContext.requestId });
   }
+}
+
+/** Library, rules and settings changes for the Users activity view (proposal and user actions log themselves). */
+const LOGGED: [string, RegExp, string][] = [
+  ['POST', /^\/templates$/, 'section-publish'],
+  ['PATCH', /^\/templates\/[^/]+$/, 'section-settings'],
+  ['PUT', /^\/templates\/[^/]+\/bom$/, 'section-bom'],
+  ['POST', /^\/library\/groups$/, 'library-section-create'],
+  ['PUT', /^\/library\/groups\/[^/]+$/, 'library-section-update'],
+  ['DELETE', /^\/library\/groups\/[^/]+$/, 'library-section-delete'],
+  ['PUT', /^\/library\/categories$/, 'categories'],
+  ['POST', /^\/proposal-templates$/, 'rules-create'],
+  ['PUT', /^\/proposal-templates\/[^/]+$/, 'rules-save'],
+  ['POST', /^\/product-templates$/, 'template-create'],
+  ['PUT', /^\/product-templates\/[^/]+$/, 'template-save'],
+  ['PUT', /^\/intake\/schema$/, 'intake-fields'],
+];
+async function logLibraryActivity(method: string, path: string, event: Event, user: User, params: string[]) {
+  const hit = LOGGED.find(([m, re]) => m === method && re.test(path));
+  if (!hit) return;
+  let body: Record<string, unknown> = {};
+  try {
+    body = event.body ? (JSON.parse(event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString('utf8') : event.body) as Record<string, unknown>) : {};
+  } catch {
+    body = {};
+  }
+  const named = hit[2].startsWith('library-section') && typeof body.name === 'string' ? body.name : undefined;
+  const target = named ?? params[0] ?? String(body.templateId ?? body.templateSetId ?? body.productTemplateId ?? body.name ?? '');
+  await logActivity(user, hit[2], { ...(target ? { target: String(target) } : {}) });
 }

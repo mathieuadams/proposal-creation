@@ -50,6 +50,17 @@ export interface AppUser {
   status: string;
   enabled: boolean;
   createdAt?: string;
+  /** Last API call by this user (updated at most every few minutes). */
+  lastSeenAt?: string;
+}
+
+export interface UserActivity {
+  at: string;
+  action: string;
+  /** What it was done to, e.g. a section id or a user's email. */
+  target?: string;
+  proposalId?: string;
+  detail?: unknown;
 }
 
 /** Category of a rule: set on the rule, else the category of the first section it adds. */
