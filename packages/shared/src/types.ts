@@ -61,12 +61,26 @@ export interface RuleSet {
 
 export type TemplateKind = 'section' | 'component';
 
+/** Text-only sections are prose; engineering sections can carry a bill of materials. */
+export type DocType = 'text' | 'engineering';
+
+export interface BomLine {
+  partNumber: string;
+  manufacturer: string;
+  description: string;
+  qty: number;
+  unit?: string;
+}
+
+export type BomPlacement = 'none' | 'top' | 'appendix';
+
 export interface TemplateMeta {
   templateId: string;
   title: string;
   kind: TemplateKind;
   category: string;
   owningTeam?: string;
+  docType?: DocType;
   defaultOrder: number;
   latestVersion: number;
   status: 'active' | 'retired';
@@ -81,6 +95,8 @@ export interface TemplateVersion {
   sha256: string;
   uploadedBy: string;
   createdAt: string;
+  /** Engineering sections: parts this section's design calls for. */
+  bom?: BomLine[];
 }
 
 export interface SectionRef {
@@ -155,6 +171,10 @@ export interface Proposal {
   lockVersion: number;
   /** Proposal template whose rules drive selection. */
   templateSetId: string;
+  /** Product template (e.g. Tier 2) the proposal started from. */
+  productTemplateId?: string;
+  /** Where the combined bill of materials goes when compiling. */
+  combinedBom?: BomPlacement;
   clientId?: string;
   clientName?: string;
   projectId?: string;
@@ -176,6 +196,7 @@ export interface ProposalVersion {
   sections: SectionRef[];
   pages: PageRef[];
   templateSetId?: string;
+  combinedBom?: BomPlacement;
   includeGeneratedCover: boolean;
   compiledKey?: string;
   pageCount?: number;
@@ -199,6 +220,20 @@ export interface CompileJob {
 }
 
 export type Role = 'Viewer' | 'Editor' | 'Admin';
+
+/** A product package (e.g. Tier 1 / 2 / 3): an ordered set of sections a proposal starts from. */
+export interface ProductTemplate {
+  productTemplateId: string;
+  name: string;
+  description?: string;
+  /** Sections in order; `pages` limits to some pages of that section. */
+  sections: { templateId: string; pages?: number[] }[];
+  /** Rule set suggested for proposals made from this template. */
+  ruleSetId?: string;
+  combinedBom?: BomPlacement;
+  updatedAt: string;
+  updatedBy: string;
+}
 
 export interface Client {
   clientId: string;

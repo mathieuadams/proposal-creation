@@ -4,6 +4,10 @@ import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import {
   APPENDIX_PREFIX,
+  aggregateBom,
+  bomMarkdown,
+  renderTextDoc,
+  type BomLine,
   expandToPages,
   groupBlocks,
   keys,
@@ -81,6 +85,7 @@ export async function compileVersion(msg: Message): Promise<void> {
     pages = expandToPages([...ver.sections].sort((a, b) => a.order - b.order), (id, v) => counts.get(`${id}@${v}`) ?? 0);
   }
   const sources = new Map<string, Uint8Array>();
+  const boms = new Map<string, BomLine[]>();
   await Promise.all(
     [...new Set(pages.map((x) => `${x.src}@${x.v}`))].map(async (k) => {
       const at = k.lastIndexOf('@');
@@ -92,6 +97,7 @@ export async function compileVersion(msg: Message): Promise<void> {
         const tv = await get<TemplateVersion>(keys.templateVersion(src, v));
         if (!tv) throw new Error(`Template ${src} v${v} not found`);
         key = tv.s3Key;
+        if (tv.bom?.length) boms.set(src, tv.bom);
       }
       sources.set(k, await bytes(key));
     }),
@@ -106,11 +112,23 @@ export async function compileVersion(msg: Message): Promise<void> {
       companyName: process.env.COMPANY_NAME || undefined,
     });
   }
-  const out = await mergePages(sources, pages, { cover, title: String(ver.intakeSnapshot.projectName ?? 'Proposal') });
+  // Combined bill of materials across engineering sections, in layout order.
+  const placement = ver.combinedBom ?? 'none';
+  const BOM_SRC = 'COMBINED-BOM';
+  let layout = pages;
+  if (placement !== 'none' && boms.size) {
+    const order = [...new Set(pages.map((x) => x.src))].filter((src) => boms.has(src));
+    const md = bomMarkdown(aggregateBom(order.map((src) => ({ src, lines: boms.get(src)! }))));
+    const doc = await renderTextDoc(md, 'Combined bill of materials');
+    sources.set(`${BOM_SRC}@1`, doc.bytes);
+    const bomPages = Array.from({ length: doc.pageCount }, (_, i) => ({ src: BOM_SRC, v: 1, p: i + 1 }));
+    layout = placement === 'top' ? [...bomPages, ...pages] : [...pages, ...bomPages];
+  }
+  const out = await mergePages(sources, layout, { cover, title: String(ver.intakeSnapshot.projectName ?? 'Proposal') });
   const offset = cover ? 1 : 0;
   const sectionPages = [
     ...(cover ? [{ templateId: 'GENERATED-COVER', from: 1, to: 1 }] : []),
-    ...groupBlocks(pages, offset).map((b) => ({ templateId: b.src, from: b.from, to: b.to })),
+    ...groupBlocks(layout, offset).map((b) => ({ templateId: b.src, from: b.from, to: b.to })),
   ];
 
   await s3.send(new PutObjectCommand({ Bucket: bucket, Key: outputKey, Body: out.bytes, ContentType: 'application/pdf' }));

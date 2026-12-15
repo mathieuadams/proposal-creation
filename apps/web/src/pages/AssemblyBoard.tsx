@@ -5,13 +5,21 @@ import {
   makeCoverPage,
   mergePages,
   upgradeSource,
+  aggregateBom,
+  bomCsv,
+  bomMarkdown,
+  renderTextDoc,
+  type BomLine,
+  type BomPlacement,
+  type ProductTemplate,
   type AppendixDoc,
   type PageRef,
   type TemplateMeta,
 } from '@proposal/shared';
 import { api, sourceBytes } from '../api';
 import { getConfig } from '../config';
-import { useToast } from '../ui';
+import { Modal, useToast } from '../ui';
+import { downloadText } from '../components/BomEditor';
 import { ChevronDown, ChevronUp, GripVertical } from 'lucide-react';
 import { PdfViewer, type PageLabel, type PdfViewerHandle } from '../components/PdfViewer';
 import { Thumb } from '../components/Thumb';
@@ -26,6 +34,11 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
   const [docs, setDocs] = useState<AppendixDoc[]>([]);
   const [layout, setLayout] = useState<PageRef[]>(ctx.proposal.pages ?? []);
   const [includeCover, setIncludeCover] = useState(ctx.proposal.includeGeneratedCover);
+  const [combinedBom, setCombinedBom] = useState<BomPlacement>(ctx.proposal.combinedBom ?? 'none');
+  const [bomBySrc, setBomBySrc] = useState<Map<string, BomLine[]>>(new Map());
+  const [showBom, setShowBom] = useState(false);
+  const [products, setProducts] = useState<ProductTemplate[]>([]);
+  const [productId, setProductId] = useState(ctx.proposal.productTemplateId ?? '');
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -43,20 +56,62 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
 
   useEffect(() => {
     api.templates().then((r) => setTemplates(r.items), ctx.handleError);
+    api.products().then((r) => setProducts(r.items), () => undefined);
     void loadDocs();
   }, [ctx.handleError, loadDocs]);
 
   useEffect(() => {
     setLayout(ctx.proposal.pages ?? []);
     setIncludeCover(ctx.proposal.includeGeneratedCover);
+    setCombinedBom(ctx.proposal.combinedBom ?? 'none');
     setDirty(false);
-  }, [ctx.proposal.pages, ctx.proposal.includeGeneratedCover]);
+  }, [ctx.proposal.pages, ctx.proposal.includeGeneratedCover, ctx.proposal.combinedBom]);
 
   const tplById = useMemo(() => new Map(templates.map((t) => [t.templateId, t])), [templates]);
   const docById = useMemo(() => new Map(docs.map((d) => [`${APPENDIX_PREFIX}${d.docId}`, d])), [docs]);
   const title = (src: string) => (src.startsWith(APPENDIX_PREFIX) ? `Appendix: ${docById.get(src)?.title ?? src}` : `${src} — ${tplById.get(src)?.title ?? ''}`);
   const latest = (src: string) => (src.startsWith(APPENDIX_PREFIX) ? docById.get(src)?.version : tplById.get(src)?.latestVersion);
   const blocks = useMemo(() => groupBlocks(layout), [layout]);
+
+  // Bills of materials of the engineering sections in this layout ("src@v" -> lines).
+  const engineeringKeys = useMemo(
+    () => [...new Set(layout.filter((x) => tplById.get(x.src)?.docType === 'engineering').map((x) => `${x.src}@${x.v}`))],
+    [layout, tplById],
+  );
+  useEffect(() => {
+    const missing = [...new Set(engineeringKeys.filter((k) => !bomBySrc.has(k)).map((k) => k.slice(0, k.lastIndexOf('@'))))];
+    if (!missing.length) return;
+    void Promise.all(missing.map((src) => api.template(src).then((r) => r.versions.map((v) => [`${src}@${v.version}`, v.bom ?? []] as const)))).then(
+      (all) => setBomBySrc((m) => new Map([...m, ...all.flat()])),
+      () => undefined,
+    );
+  }, [engineeringKeys, bomBySrc]);
+  const bomRows = useMemo(
+    () =>
+      aggregateBom(
+        engineeringKeys
+          .map((k) => ({ src: k.slice(0, k.lastIndexOf('@')), lines: bomBySrc.get(k) ?? [] }))
+          .filter((x) => x.lines.length),
+      ),
+    [engineeringKeys, bomBySrc],
+  );
+
+  /** Replace library pages with a template's sections (latest versions); appendix pages are kept. */
+  function applyProduct(id: string) {
+    const t = products.find((x) => x.productTemplateId === id);
+    if (!t) return;
+    if (layout.some((x) => !x.src.startsWith(APPENDIX_PREFIX)) && !confirm(`Replace the current section pages with “${t.name}”? Appendix documents are kept.`)) return;
+    const pages: PageRef[] = [];
+    for (const s of t.sections) {
+      const meta = tplById.get(s.templateId);
+      if (!meta) continue;
+      const n = meta.pageCount ?? 0;
+      for (const p of s.pages ?? Array.from({ length: n }, (_, i) => i + 1)) if (p <= n) pages.push({ src: s.templateId, v: meta.latestVersion, p, r: `template ${t.productTemplateId}` });
+    }
+    setProductId(id);
+    if (t.combinedBom) setCombinedBom(t.combinedBom);
+    change([...pages, ...layout.filter((x) => x.src.startsWith(APPENDIX_PREFIX))]);
+  }
 
   function change(next: PageRef[]) {
     setLayout(next);
@@ -185,7 +240,7 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
       const seen = new Set<string>();
       const unique = layout.filter((x) => (seen.has(pageKey(x)) ? false : (seen.add(pageKey(x)), true)));
       if (unique.length < layout.length) toast('ok', `Removed ${layout.length - unique.length} duplicate page(s)`);
-      const r = await api.savePages(proposalId, unique, includeCover, ctx.proposal.lockVersion);
+      const r = await api.savePages(proposalId, unique, includeCover, ctx.proposal.lockVersion, { combinedBom, productTemplateId: productId || undefined });
       ctx.setProposal(r.proposal);
       setDirty(false);
     } catch (e) {
@@ -219,14 +274,25 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
             companyName: getConfig().companyName,
           })
         : undefined;
-      const out = await mergePages(sources, layout, { cover });
+      let full = layout;
+      if (combinedBom !== 'none' && bomRows.length) {
+        const doc = await renderTextDoc(bomMarkdown(bomRows), 'Combined bill of materials');
+        sources.set('COMBINED-BOM@1', doc.bytes);
+        const bp = Array.from({ length: doc.pageCount }, (_, i) => ({ src: 'COMBINED-BOM', v: 1, p: i + 1 }));
+        full = combinedBom === 'top' ? [...bp, ...layout] : [...layout, ...bp];
+      }
+      const out = await mergePages(sources, full, { cover });
       const off = cover ? 1 : 0;
       setPreview({
         bytes: out.bytes,
         title: 'Combined preview',
         labels: [
           ...(cover ? [{ from: 1, to: 1, label: 'Generated cover' }] : []),
-          ...groupBlocks(layout, off).map((b) => ({ from: b.from, to: b.to, label: `${b.src.startsWith(APPENDIX_PREFIX) ? 'Appendix' : b.src} v${b.v}` })),
+          ...groupBlocks(full, off).map((b) => ({
+            from: b.from,
+            to: b.to,
+            label: b.src === 'COMBINED-BOM' ? 'Combined BOM' : `${b.src.startsWith(APPENDIX_PREFIX) ? 'Appendix' : b.src} v${b.v}`,
+          })),
         ],
       });
     } catch (e) {
@@ -434,6 +500,37 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
             Generated cover page
           </label>
         </div>
+        <div className="row wrap control-strip">
+          <label className="small">
+            Template{' '}
+            <select value={productId} disabled={!ctx.canEdit} onChange={(e) => (e.target.value ? applyProduct(e.target.value) : setProductId(''))}>
+              <option value="">— none —</option>
+              {products.map((p) => (
+                <option key={p.productTemplateId} value={p.productTemplateId}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="small">
+            Combined BOM{' '}
+            <select
+              value={combinedBom}
+              disabled={!ctx.canEdit}
+              onChange={(e) => {
+                setCombinedBom(e.target.value as BomPlacement);
+                setDirty(true);
+              }}
+            >
+              <option value="none">Not included</option>
+              <option value="top">At the top</option>
+              <option value="appendix">In the appendix</option>
+            </select>
+          </label>
+          <button className="small" disabled={!bomRows.length} onClick={() => setShowBom(true)}>
+            View BOM ({bomRows.length} parts)
+          </button>
+        </div>
         {busy && <div className="muted">{busy}</div>}
         {notice && (
           <div className="warn-box" onClick={() => setNotice(null)}>
@@ -603,6 +700,46 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
         <h3>{preview?.title ?? 'Preview'}</h3>
         <PdfViewer ref={viewer} data={preview?.bytes ?? null} labels={preview?.labels} />
       </section>
+
+      {showBom && (
+        <Modal title={`Combined bill of materials — ${bomRows.length} parts`} onClose={() => setShowBom(false)} wide>
+          <p className="muted small">
+            Summed across {new Set(bomRows.flatMap((r) => r.usedIn.map((u) => u.src))).size} engineering sections in this layout. Parts used by several sections are added together.
+          </p>
+          <div className="table-scroll">
+            <table className="grid">
+              <thead>
+                <tr>
+                  <th>Manufacturer</th>
+                  <th>Part number</th>
+                  <th>Description</th>
+                  <th>Qty</th>
+                  <th>Used in</th>
+                </tr>
+              </thead>
+              <tbody>
+                {bomRows.map((r) => (
+                  <tr key={`${r.manufacturer}|${r.partNumber}`} className={r.usedIn.length > 1 ? 'shared-part' : ''}>
+                    <td>{r.manufacturer}</td>
+                    <td className="mono">{r.partNumber}</td>
+                    <td>{r.description}</td>
+                    <td>
+                      <strong>{r.qty}</strong> {r.unit}
+                    </td>
+                    <td className="xsmall">{r.usedIn.map((u) => `${u.src} (${u.qty})`).join(', ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="row end">
+            <button onClick={() => downloadText(`${ctx.proposal.number} combined BOM.csv`, bomCsv(bomRows))}>Download CSV</button>
+            <button className="primary" onClick={() => setShowBom(false)}>
+              Close
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {editor && (
         <div className="modal-bg" onClick={() => setEditor(null)}>

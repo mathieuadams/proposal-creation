@@ -155,3 +155,30 @@ describe('template upgrades', () => {
     expect(upgradeSource(subset, 'T', 2, 2, () => 5).map((x) => `${x.src}${x.v}.${x.p}`)).toEqual(['A1.1', 'T2.1']);
   });
 });
+
+import { aggregateBom, bomMarkdown, parseBomCsv } from '../src/bom';
+
+describe('bill of materials', () => {
+  it('parses both sample BOMs and sums overlapping parts', async () => {
+    const read = (n: string) => readFileSync(join(seedDir, '..', 'boms', `${n}.csv`), 'utf8');
+    const a = parseBomCsv(read('DWG-01-FIELDPANEL'));
+    const b = parseBomCsv(read('DWG-02-RACK'));
+    expect(a.errors).toEqual([]);
+    expect(b.errors).toEqual([]);
+    const rows = aggregateBom([
+      { src: 'DWG-01-FIELDPANEL', lines: a.lines },
+      { src: 'DWG-02-RACK', lines: b.lines },
+    ]);
+    const sw = rows.find((r) => r.partNumber === 'IE-3100-8T2C-E')!;
+    expect(sw.qty).toBe(23);
+    expect(sw.usedIn.map((u) => u.src)).toEqual(['DWG-01-FIELDPANEL', 'DWG-02-RACK']);
+    expect(rows.find((r) => r.partNumber === 'FP-LCLC-SM-1M')!.qty).toBe(66);
+    expect(rows).toHaveLength(a.lines.length + b.lines.length - 3);
+    expect((await renderTextDoc(bomMarkdown(rows))).pageCount).toBeGreaterThan(0);
+  });
+  it('accepts loose headers and reports bad quantities', () => {
+    const r = parseBomCsv('MPN;Mfr;Quantity\nX1;Acme;3\nX2;Acme;lots');
+    expect(r.lines).toEqual([{ partNumber: 'X1', manufacturer: 'Acme', description: '', qty: 3 }]);
+    expect(r.errors).toHaveLength(1);
+  });
+});

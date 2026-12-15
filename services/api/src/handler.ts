@@ -6,6 +6,7 @@ import * as A from './routes/appendix';
 import * as S from './routes/proposalTemplates';
 import * as C from './routes/clients';
 import * as F from './routes/schema';
+import * as PT from './routes/products';
 
 type Handler = (event: Event, user: User, params: string[]) => Promise<Result>;
 
@@ -20,6 +21,10 @@ const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/intake\/schema$/, () => F.get()],
   ['PUT', /^\/intake\/schema$/, (e, u) => F.put(e, u)],
   ['GET', /^\/feed$/, (e) => P.feed(e)],
+  ['GET', /^\/product-templates$/, () => PT.list()],
+  ['POST', /^\/product-templates$/, (e, u) => PT.create(e, u)],
+  ['GET', re(`/product-templates/${SET}`), (_e, _u, [id]) => PT.get(id!)],
+  ['PUT', re(`/product-templates/${SET}`), (e, u, [id]) => PT.update(id!, e, u)],
   ['GET', /^\/clients$/, () => C.list()],
   ['POST', /^\/clients$/, (e, u) => C.create(e, u)],
   ['GET', re(`/clients/${DOC}/projects`), (_e, _u, [cid]) => C.projects(cid!)],
@@ -53,6 +58,7 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', /^\/templates\/upload-url$/, (_e, u) => T.uploadUrl(u)],
   ['GET', re(`/templates/${TPL}`), (_e, _u, [id]) => T.detail(id!)],
   ['PATCH', re(`/templates/${TPL}`), (e, u, [id]) => T.update(id!, e, u)],
+  ['PUT', re(`/templates/${TPL}/bom`), (e, u, [id]) => T.setBom(id!, e, u)],
   ['GET', re(`/templates/${TPL}/versions/${NUM}/url`), (_e, _u, [id, v]) => T.versionUrl(id!, Number(v))],
 
   ['GET', /^\/proposal-templates$/, () => S.list()],

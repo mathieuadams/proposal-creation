@@ -11,6 +11,8 @@ import {
   type TemplateKind,
   type TemplateMeta,
   type TemplateVersion,
+  type DocType,
+  cleanBomLines,
 } from '@proposal/shared';
 import { ddb, env, getObjectBytes, nowIso, presignGet, presignPut, s3 } from '../lib/aws';
 import { requireRole, type User } from '../lib/auth';
@@ -64,6 +66,7 @@ export async function register(event: Event, user: User): Promise<Result> {
     category?: string;
     kind?: TemplateKind;
     owningTeam?: string;
+    docType?: DocType;
     defaultOrder?: number;
     uploadKey?: string;
     /**
@@ -157,12 +160,15 @@ export async function register(event: Event, user: User): Promise<Result> {
     kind,
     category: String(b.category ?? existing?.category ?? 'design').slice(0, 60),
     owningTeam: String(b.owningTeam ?? existing?.owningTeam ?? 'Engineering').slice(0, 60),
+    docType: b.docType === 'engineering' || b.docType === 'text' ? b.docType : existing?.docType ?? 'text',
     defaultOrder,
     latestVersion: version,
     status: 'active',
     pageCount,
   };
-  const tv: TemplateVersion = { templateId, version, s3Key, pageCount, sha256, uploadedBy: user.name, createdAt: ts };
+  // A new version keeps the previous version's bill of materials until someone changes it.
+  const prevBom = existing ? (await getItem<TemplateVersion>(keys.templateVersion(templateId, existing.latestVersion)))?.bom : undefined;
+  const tv: TemplateVersion = { templateId, version, s3Key, pageCount, sha256, uploadedBy: user.name, createdAt: ts, ...(prevBom ? { bom: prevBom } : {}) };
   try {
     await ddb.send(
       new TransactWriteCommand({
@@ -195,7 +201,7 @@ export async function register(event: Event, user: User): Promise<Result> {
 
 export async function update(id: string, event: Event, user: User): Promise<Result> {
   requireRole(user, 'Admin');
-  const b = parseBody<{ status?: string; title?: string; defaultOrder?: number; category?: string }>(event);
+  const b = parseBody<{ status?: string; title?: string; defaultOrder?: number; category?: string; docType?: string }>(event);
   const meta = await getItem<TemplateMeta>(keys.template(id));
   if (!meta) throw notFound('Template');
   const next: TemplateMeta = {
@@ -204,6 +210,7 @@ export async function update(id: string, event: Event, user: User): Promise<Resu
     ...(typeof b.title === 'string' && b.title.trim() ? { title: b.title.trim().slice(0, 200) } : {}),
     ...(typeof b.category === 'string' && b.category.trim() ? { category: b.category.trim().slice(0, 60) } : {}),
     ...(Number.isInteger(b.defaultOrder) ? { defaultOrder: Number(b.defaultOrder) } : {}),
+    ...(b.docType === 'text' || b.docType === 'engineering' ? { docType: b.docType } : {}),
   };
   await ddb.send(
     new PutCommand({
@@ -252,4 +259,34 @@ export async function publishRules(event: Event, user: User): Promise<Result> {
     }),
   );
   return json(201, { ruleSet: stored });
+}
+
+/** Set the bill of materials of a section version (latest by default). Engineering sections only. */
+export async function setBom(id: string, event: Event, user: User): Promise<Result> {
+  requireRole(user, 'Admin');
+  const meta = await getItem<TemplateMeta>(keys.template(id));
+  if (!meta) throw notFound('Template');
+  const b = parseBody<{ lines?: unknown; version?: number }>(event);
+  const version = b.version ? Number(b.version) : meta.latestVersion;
+  await getTemplateVersion(id, version);
+  let lines;
+  try {
+    lines = cleanBomLines(b.lines);
+  } catch (e) {
+    throw badRequest((e as Error).message);
+  }
+  await ddb.send(
+    new UpdateCommand({
+      TableName: env.table,
+      Key: keys.templateVersion(id, version),
+      UpdateExpression: 'SET bom = :b, bomUpdatedBy = :u, bomUpdatedAt = :t',
+      ExpressionAttributeValues: { ':b': lines, ':u': user.name, ':t': nowIso() },
+    }),
+  );
+  if (meta.docType !== 'engineering') {
+    await ddb.send(
+      new UpdateCommand({ TableName: env.table, Key: keys.template(id), UpdateExpression: 'SET docType = :d', ExpressionAttributeValues: { ':d': 'engineering' } }),
+    );
+  }
+  return json(200, { templateId: id, version, lines });
 }

@@ -14,6 +14,7 @@ export const keys = {
   job: (id: string) => ({ PK: `JOB#${id}`, SK: 'META' }),
   proposalTemplate: (id: string) => ({ PK: `PSET#${id}`, SK: 'META' }),
   client: (id: string) => ({ PK: `CLIENT#${id}`, SK: 'META' }),
+  productTemplate: (id: string) => ({ PK: `PTPL#${id}`, SK: 'META' }),
   project: (clientId: string, projectId: string) => ({ PK: `CLIENT#${clientId}`, SK: `PROJ#${projectId}` }),
   schema: (v: number) => ({ PK: 'SCHEMA', SK: `VER#${pad(v)}` }),
   schemaActive: () => ({ PK: 'SCHEMA', SK: 'ACTIVE' }),

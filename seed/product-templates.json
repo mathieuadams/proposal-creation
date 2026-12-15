@@ -1,0 +1,149 @@
+[
+  {
+    "productTemplateId": "TIER-1",
+    "name": "Tier 1 \u2014 Basic SCADA (monitoring)",
+    "description": "Small PV site: monitoring SCADA, core architecture and network rack.",
+    "ruleSetId": "SCADA-PV",
+    "combinedBom": "appendix",
+    "sections": [
+      {
+        "templateId": "SDD-00-COVER"
+      },
+      {
+        "templateId": "SDD-01-TOC"
+      },
+      {
+        "templateId": "SDD-04-OVERVIEW"
+      },
+      {
+        "templateId": "SDD-05-DEVTYPES"
+      },
+      {
+        "templateId": "SDD-07-ARCH"
+      },
+      {
+        "templateId": "SDD-09-NETWORKS"
+      },
+      {
+        "templateId": "DWG-00-GENERAL"
+      },
+      {
+        "templateId": "DWG-02-RACK"
+      }
+    ]
+  },
+  {
+    "productTemplateId": "TIER-2",
+    "name": "Tier 2 \u2014 SCADA with plant control",
+    "description": "Adds the power plant controller, Ignition HMI, device sheets and field panels.",
+    "ruleSetId": "SCADA-PV",
+    "combinedBom": "appendix",
+    "sections": [
+      {
+        "templateId": "SDD-00-COVER"
+      },
+      {
+        "templateId": "SDD-01-TOC"
+      },
+      {
+        "templateId": "SDD-02-REVLOG"
+      },
+      {
+        "templateId": "SDD-04-OVERVIEW"
+      },
+      {
+        "templateId": "SDD-05-DEVTYPES"
+      },
+      {
+        "templateId": "SDD-06-PPC"
+      },
+      {
+        "templateId": "SDD-07-ARCH"
+      },
+      {
+        "templateId": "SDD-08-IGNITION"
+      },
+      {
+        "templateId": "SDD-09-NETWORKS"
+      },
+      {
+        "templateId": "SDD-10-DEVICES"
+      },
+      {
+        "templateId": "DWG-00-GENERAL"
+      },
+      {
+        "templateId": "DWG-01-FIELDPANEL"
+      },
+      {
+        "templateId": "DWG-02-RACK"
+      },
+      {
+        "templateId": "DWG-03-PATCH-OVERVIEW"
+      }
+    ]
+  },
+  {
+    "productTemplateId": "TIER-3",
+    "name": "Tier 3 \u2014 Full utility-scale package",
+    "description": "Every section of the baseline: full SDD, references and the complete drawing set.",
+    "ruleSetId": "SCADA-PV",
+    "combinedBom": "top",
+    "sections": [
+      {
+        "templateId": "SDD-00-COVER"
+      },
+      {
+        "templateId": "SDD-01-TOC"
+      },
+      {
+        "templateId": "SDD-02-REVLOG"
+      },
+      {
+        "templateId": "SDD-03-ABBREV"
+      },
+      {
+        "templateId": "SDD-04-OVERVIEW"
+      },
+      {
+        "templateId": "SDD-05-DEVTYPES"
+      },
+      {
+        "templateId": "SDD-06-PPC"
+      },
+      {
+        "templateId": "SDD-07-ARCH"
+      },
+      {
+        "templateId": "SDD-08-IGNITION"
+      },
+      {
+        "templateId": "SDD-09-NETWORKS"
+      },
+      {
+        "templateId": "SDD-10-DEVICES"
+      },
+      {
+        "templateId": "SDD-11-REFDOCS"
+      },
+      {
+        "templateId": "SDD-12-APPENDIX"
+      },
+      {
+        "templateId": "DWG-00-GENERAL"
+      },
+      {
+        "templateId": "DWG-01-FIELDPANEL"
+      },
+      {
+        "templateId": "DWG-02-RACK"
+      },
+      {
+        "templateId": "DWG-03-PATCH-OVERVIEW"
+      },
+      {
+        "templateId": "DWG-04-FIBER"
+      }
+    ]
+  }
+]

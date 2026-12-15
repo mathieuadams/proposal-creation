@@ -10,7 +10,8 @@
     "s3Key": "templates/SDD-00-COVER/v1/SDD-00-COVER.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "text"
   },
   {
     "templateId": "SDD-01-TOC",
@@ -23,7 +24,8 @@
     "s3Key": "templates/SDD-01-TOC/v1/SDD-01-TOC.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "text"
   },
   {
     "templateId": "SDD-02-REVLOG",
@@ -36,7 +38,8 @@
     "s3Key": "templates/SDD-02-REVLOG/v1/SDD-02-REVLOG.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "text"
   },
   {
     "templateId": "SDD-03-ABBREV",
@@ -49,7 +52,8 @@
     "s3Key": "templates/SDD-03-ABBREV/v1/SDD-03-ABBREV.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "text"
   },
   {
     "templateId": "SDD-04-OVERVIEW",
@@ -62,7 +66,8 @@
     "s3Key": "templates/SDD-04-OVERVIEW/v1/SDD-04-OVERVIEW.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "text"
   },
   {
     "templateId": "SDD-05-DEVTYPES",
@@ -75,7 +80,8 @@
     "s3Key": "templates/SDD-05-DEVTYPES/v1/SDD-05-DEVTYPES.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "text"
   },
   {
     "templateId": "SDD-06-PPC",
@@ -88,7 +94,8 @@
     "s3Key": "templates/SDD-06-PPC/v1/SDD-06-PPC.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "text"
   },
   {
     "templateId": "SDD-07-ARCH",
@@ -101,7 +108,8 @@
     "s3Key": "templates/SDD-07-ARCH/v1/SDD-07-ARCH.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "text"
   },
   {
     "templateId": "SDD-08-IGNITION",
@@ -114,7 +122,8 @@
     "s3Key": "templates/SDD-08-IGNITION/v1/SDD-08-IGNITION.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "text"
   },
   {
     "templateId": "SDD-09-NETWORKS",
@@ -127,7 +136,8 @@
     "s3Key": "templates/SDD-09-NETWORKS/v1/SDD-09-NETWORKS.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "text"
   },
   {
     "templateId": "SDD-10-DEVICES",
@@ -140,7 +150,8 @@
     "s3Key": "templates/SDD-10-DEVICES/v1/SDD-10-DEVICES.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "text"
   },
   {
     "templateId": "SDD-11-REFDOCS",
@@ -153,7 +164,8 @@
     "s3Key": "templates/SDD-11-REFDOCS/v1/SDD-11-REFDOCS.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "text"
   },
   {
     "templateId": "SDD-12-APPENDIX",
@@ -166,7 +178,8 @@
     "s3Key": "templates/SDD-12-APPENDIX/v1/SDD-12-APPENDIX.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "text"
   },
   {
     "templateId": "DWG-00-GENERAL",
@@ -179,7 +192,8 @@
     "s3Key": "templates/DWG-00-GENERAL/v1/DWG-00-GENERAL.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "engineering"
   },
   {
     "templateId": "DWG-01-FIELDPANEL",
@@ -192,7 +206,9 @@
     "s3Key": "templates/DWG-01-FIELDPANEL/v1/DWG-01-FIELDPANEL.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "engineering",
+    "bom": "boms/DWG-01-FIELDPANEL.csv"
   },
   {
     "templateId": "DWG-02-RACK",
@@ -205,7 +221,9 @@
     "s3Key": "templates/DWG-02-RACK/v1/DWG-02-RACK.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "engineering",
+    "bom": "boms/DWG-02-RACK.csv"
   },
   {
     "templateId": "DWG-03-PATCH-OVERVIEW",
@@ -218,7 +236,8 @@
     "s3Key": "templates/DWG-03-PATCH-OVERVIEW/v1/DWG-03-PATCH-OVERVIEW.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "engineering"
   },
   {
     "templateId": "DWG-04-FIBER",
@@ -231,6 +250,7 @@
     "s3Key": "templates/DWG-04-FIBER/v1/DWG-04-FIBER.pdf",
     "version": 1,
     "kind": "section",
-    "owningTeam": "Engineering"
+    "owningTeam": "Engineering",
+    "docType": "engineering"
   }
 ]
