@@ -218,3 +218,25 @@ describe('BOM from spreadsheet rows', () => {
     expect(r.errors).toEqual(['Row 7: quantity "tbd" for X-1 is not a number']);
   });
 });
+
+import { migrateSections, sectionVisible, SECTION_LABELS, intakeSchema as builtInSchema } from '../src/intake';
+
+describe('intake sections', () => {
+  it('every built-in field is in a known section', () => {
+    expect(builtInSchema.fields.filter((f) => !SECTION_LABELS[f.section]).map((f) => f.key)).toEqual([]);
+    expect(builtInSchema.fields.find((f) => f.key === 'metSensors')!.section).toBe('met');
+    expect(builtInSchema.fields.find((f) => f.key === 'pvFneCount')!.section).toBe('fne');
+  });
+  it('moves fields saved under the old project section', () => {
+    const old = { ...builtInSchema, fields: builtInSchema.fields.map((f) => (['general', 'header', 'scadaFunctions'].includes(f.section) ? f : { ...f, section: 'project' })).concat([{ section: 'project', key: 'customX', label: 'X', type: 'text', required: false }]) };
+    const m = migrateSections(old);
+    expect(m.fields.find((f) => f.key === 'interconnectionVoltage')!.section).toBe('utility');
+    expect(m.fields.find((f) => f.key === 'customX')!.section).toBe('project');
+  });
+  it('shows PV/BESS sections by site type and skips their required fields', () => {
+    expect(sectionVisible('bess', { siteType: 'PV' })).toBe(false);
+    expect(sectionVisible('pv', { siteType: 'Hybrid' })).toBe(true);
+    expect(sectionVisible('bess', {})).toBe(true);
+    expect(sectionVisible('met', { siteType: 'BESS' })).toBe(true);
+  });
+});

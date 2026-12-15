@@ -4,6 +4,7 @@ import {
   DEFAULT_TEMPLATE_SET,
   defaultRules,
   intakeSchema,
+  migrateSections,
   keys,
   pad,
   type AppendixDoc,
@@ -151,7 +152,8 @@ export async function getSchema(fresh = false): Promise<IntakeSchema> {
   if (!fresh && schemaCache && Date.now() - schemaCache.at < 30_000) return schemaCache.schema;
   const active = await getItem<{ version: number }>(keys.schemaActive());
   const stored = active ? await getItem<{ schema: IntakeSchema }>(keys.schema(active.version)) : undefined;
-  const schema = stored?.schema ?? intakeSchema;
+  // Stored schemas saved before the form was split into sections get their fields moved on read.
+  const schema = stored?.schema ? migrateSections(stored.schema) : intakeSchema;
   schemaCache = { at: Date.now(), schema };
   return schema;
 }

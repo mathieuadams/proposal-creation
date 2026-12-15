@@ -1,6 +1,6 @@
 {
   "formId": "scada-project-intake",
-  "version": 1,
+  "version": 2,
   "fields": [
     {
       "section": "header",
@@ -105,7 +105,7 @@
       "required": false
     },
     {
-      "section": "project",
+      "section": "utility",
       "key": "interconnectionUtility",
       "label": "Interconnection utility",
       "type": "select",
@@ -122,7 +122,7 @@
       ]
     },
     {
-      "section": "project",
+      "section": "utility",
       "key": "interconnectionVoltage",
       "label": "Interconnection voltage",
       "type": "select",
@@ -136,60 +136,84 @@
       ]
     },
     {
-      "section": "project",
-      "key": "offtaker",
-      "label": "PPA holder / off-taker",
-      "type": "text",
-      "required": false
-    },
-    {
-      "section": "project",
+      "section": "utility",
       "key": "poiCapacityMw",
       "label": "POI generation capacity of plant (MW)",
       "type": "number",
       "required": false
     },
     {
-      "section": "project",
+      "section": "utility",
       "key": "collectionVoltage",
       "label": "Collection voltage",
       "type": "text",
       "required": false
     },
     {
-      "section": "project",
+      "section": "utility",
+      "key": "offtaker",
+      "label": "PPA holder / off-taker",
+      "type": "text",
+      "required": false
+    },
+    {
+      "section": "utility",
+      "key": "caisoControlArea",
+      "label": "In a CAISO control area",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "utility",
+      "key": "nriProjectNumber",
+      "label": "NRI project #",
+      "type": "text",
+      "required": false
+    },
+    {
+      "section": "utility",
+      "key": "weimEdam",
+      "label": "Participating in WEIM/EDAM",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "utility",
+      "key": "ppcModeling",
+      "label": "PPC modeling requirements",
+      "type": "multiselect",
+      "required": false,
+      "options": [
+        "PSCAD",
+        "PSSE",
+        "TSAT",
+        "None"
+      ]
+    },
+    {
+      "section": "pv",
       "key": "pvInverterModel",
       "label": "PV inverter make/model",
       "type": "text",
       "required": false
     },
     {
-      "section": "project",
+      "section": "pv",
       "key": "pvInverterCapacityMw",
       "label": "Each PV inverter capacity (MW)",
       "type": "number",
       "required": false
     },
     {
-      "section": "project",
-      "key": "pvFneCount",
-      "label": "Total number of PV FNEs (NEMA 4/4X)",
-      "type": "number",
-      "required": false
-    },
-    {
-      "section": "project",
-      "key": "pvFneSwitchSpeed",
-      "label": "Managed switch speed for PV FNEs",
-      "type": "select",
-      "required": false,
-      "options": [
-        "100MB",
-        "1000MB"
-      ]
-    },
-    {
-      "section": "project",
+      "section": "pv",
       "key": "trackerType",
       "label": "Tracker type",
       "type": "select",
@@ -202,35 +226,75 @@
       ]
     },
     {
-      "section": "project",
+      "section": "pv",
       "key": "trackerMakeModel",
       "label": "Tracker make and model",
       "type": "text",
       "required": false
     },
     {
-      "section": "project",
+      "section": "pv",
+      "key": "monofacial",
+      "label": "Monofacial panels",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "pv",
+      "key": "thinFilm",
+      "label": "Thin film",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "bess",
       "key": "bessInverterModel",
       "label": "BESS inverter make/model",
       "type": "text",
       "required": false
     },
     {
-      "section": "project",
+      "section": "bess",
       "key": "bessMakeModel",
       "label": "BESS make/model",
       "type": "text",
       "required": false
     },
     {
-      "section": "project",
+      "section": "fne",
+      "key": "pvFneCount",
+      "label": "Total number of PV FNEs (NEMA 4/4X)",
+      "type": "number",
+      "required": false
+    },
+    {
+      "section": "fne",
+      "key": "pvFneSwitchSpeed",
+      "label": "Managed switch speed for PV FNEs",
+      "type": "select",
+      "required": false,
+      "options": [
+        "100MB",
+        "1000MB"
+      ]
+    },
+    {
+      "section": "fne",
       "key": "bessFneCount",
       "label": "Total number of BESS FNEs (NEMA 4/4X)",
       "type": "number",
       "required": false
     },
     {
-      "section": "project",
+      "section": "fne",
       "key": "fneBackupHours",
       "label": "FNE cabinet backup power at inverter pads",
       "type": "select",
@@ -242,119 +306,14 @@
       ]
     },
     {
-      "section": "project",
-      "key": "hmiPreference",
-      "label": "SCADA HMI preference",
-      "type": "select",
-      "required": true,
-      "options": [
-        "True SCADA",
-        "Ignition"
-      ]
-    },
-    {
-      "section": "project",
-      "key": "scadaCabinetLocation",
-      "label": "SCADA cabinet location",
-      "type": "select",
-      "required": false,
-      "options": [
-        "Indoor with HVAC",
-        "Indoor without HVAC",
-        "Outdoor"
-      ]
-    },
-    {
-      "section": "project",
-      "key": "scadaCabinetBackup",
-      "label": "SCADA cabinet backup power",
-      "type": "select",
-      "required": false,
-      "options": [
-        "None",
-        "2hr",
-        "8hr",
-        "Inverter / station batteries by others"
-      ]
-    },
-    {
-      "section": "project",
-      "key": "redundancyRequired",
-      "label": "Redundancy required for networking / PPC (RTACs) / servers (VMs)",
-      "type": "select",
-      "required": false,
-      "options": [
-        "Yes",
-        "No"
-      ]
-    },
-    {
-      "section": "project",
-      "key": "meterRequirements",
-      "label": "Meter requirements (HV and/or MV) and type",
-      "type": "multiselect",
-      "required": false,
-      "options": [
-        "HV",
-        "MV",
-        "ION",
-        "SEL",
-        "None"
-      ]
-    },
-    {
-      "section": "project",
-      "key": "backupMeter",
-      "label": "Backup meter required",
-      "type": "select",
-      "required": false,
-      "options": [
-        "Yes",
-        "No"
-      ]
-    },
-    {
-      "section": "project",
-      "key": "meterCabinetLocation",
-      "label": "Meter cabinet location",
-      "type": "select",
-      "required": false,
-      "options": [
-        "Indoor",
-        "Outdoor"
-      ]
-    },
-    {
-      "section": "project",
-      "key": "dynamicLossCompensation",
-      "label": "Revenue meter dynamic loss compensation",
-      "type": "select",
-      "required": false,
-      "options": [
-        "Yes",
-        "No"
-      ]
-    },
-    {
-      "section": "project",
-      "key": "nercCip",
-      "label": "NERC/CIP compliance required",
-      "type": "select",
-      "required": false,
-      "options": [
-        "Yes",
-        "No"
-      ]
-    },
-    {
-      "section": "project",
+      "section": "met",
       "key": "metStationCount",
       "label": "Number of MET stations",
       "type": "number",
       "required": false
     },
     {
-      "section": "project",
+      "section": "met",
       "key": "metSensors",
       "label": "MET station sensors",
       "type": "multiselect",
@@ -370,36 +329,14 @@
       ]
     },
     {
-      "section": "project",
+      "section": "met",
       "key": "metBackupHours",
       "label": "MET station backup power (8 hr standard)",
       "type": "text",
       "required": false
     },
     {
-      "section": "project",
-      "key": "monofacial",
-      "label": "Monofacial panels",
-      "type": "select",
-      "required": false,
-      "options": [
-        "Yes",
-        "No"
-      ]
-    },
-    {
-      "section": "project",
-      "key": "thinFilm",
-      "label": "Thin film",
-      "type": "select",
-      "required": false,
-      "options": [
-        "Yes",
-        "No"
-      ]
-    },
-    {
-      "section": "project",
+      "section": "met",
       "key": "soilingStation",
       "label": "Soiling station",
       "type": "select",
@@ -413,45 +350,108 @@
       ]
     },
     {
-      "section": "project",
-      "key": "caisoControlArea",
-      "label": "In a CAISO control area",
-      "type": "select",
-      "required": false,
-      "options": [
-        "Yes",
-        "No"
-      ]
-    },
-    {
-      "section": "project",
-      "key": "nriProjectNumber",
-      "label": "NRI project #",
-      "type": "text",
-      "required": false
-    },
-    {
-      "section": "project",
-      "key": "weimEdam",
-      "label": "Participating in WEIM/EDAM",
-      "type": "select",
-      "required": false,
-      "options": [
-        "Yes",
-        "No"
-      ]
-    },
-    {
-      "section": "project",
-      "key": "ppcModeling",
-      "label": "PPC modeling requirements",
+      "section": "meters",
+      "key": "meterRequirements",
+      "label": "Meter requirements (HV and/or MV) and type",
       "type": "multiselect",
       "required": false,
       "options": [
-        "PSCAD",
-        "PSSE",
-        "TSAT",
+        "HV",
+        "MV",
+        "ION",
+        "SEL",
         "None"
+      ]
+    },
+    {
+      "section": "meters",
+      "key": "backupMeter",
+      "label": "Backup meter required",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "meters",
+      "key": "meterCabinetLocation",
+      "label": "Meter cabinet location",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Indoor",
+        "Outdoor"
+      ]
+    },
+    {
+      "section": "meters",
+      "key": "dynamicLossCompensation",
+      "label": "Revenue meter dynamic loss compensation",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "scada",
+      "key": "hmiPreference",
+      "label": "SCADA HMI preference",
+      "type": "select",
+      "required": true,
+      "options": [
+        "True SCADA",
+        "Ignition"
+      ]
+    },
+    {
+      "section": "scada",
+      "key": "scadaCabinetLocation",
+      "label": "SCADA cabinet location",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Indoor with HVAC",
+        "Indoor without HVAC",
+        "Outdoor"
+      ]
+    },
+    {
+      "section": "scada",
+      "key": "scadaCabinetBackup",
+      "label": "SCADA cabinet backup power",
+      "type": "select",
+      "required": false,
+      "options": [
+        "None",
+        "2hr",
+        "8hr",
+        "Inverter / station batteries by others"
+      ]
+    },
+    {
+      "section": "scada",
+      "key": "redundancyRequired",
+      "label": "Redundancy required for networking / PPC (RTACs) / servers (VMs)",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    {
+      "section": "scada",
+      "key": "nercCip",
+      "label": "NERC/CIP compliance required",
+      "type": "select",
+      "required": false,
+      "options": [
+        "Yes",
+        "No"
       ]
     },
     {

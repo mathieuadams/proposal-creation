@@ -291,3 +291,4 @@ a.link-badge:hover { filter: brightness(.95); text-decoration: underline; }
 .bom-source { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .small-table { max-height: 300px; }
 .small-table .grid td, .small-table .grid th { padding: 6px 8px; font-size: 12.5px; }
+.section-off { padding: 10px 16px; margin-bottom: 14px; border: 1px dashed var(--line); border-radius: var(--radius); }
