@@ -1,0 +1,17 @@
+[
+  {
+    "templateId": "SDD-13-MET-STATION",
+    "title": "Meteorological (MET) station",
+    "category": "design",
+    "kind": "section",
+    "owningTeam": "Engineering",
+    "docType": "engineering",
+    "defaultOrder": 115,
+    "bom": "boms/MET-STATION.csv",
+    "bomMultiplierFields": [
+      "metStationCount"
+    ],
+    "bomUnitName": "MET station",
+    "markdown": "# Meteorological station\n\nEach MET station measures irradiance, weather and module temperature and reports to the SCADA system over the plant fiber network.\n\n## Scope per station\n\n- Campbell Scientific CR1000Xe datalogger in a NEMA 4X enclosure with 24 Ah battery backup (8 h).\n- Three smart pyranometers (GHI and plane-of-array), one weather transmitter, two back-of-module temperature sensors.\n- Fiber connection to the nearest field network enclosure (FNE).\n\n## Data\n\n| Signal | Interval | Protocol |\n| --- | --- | --- |\n| Irradiance (GHI, POA) | 1 s sampled, 1 min average | Modbus TCP |\n| Ambient temperature, wind, RH, rain | 1 min | Modbus TCP |\n| Back-of-module temperature | 1 min | Modbus TCP |\n\nQuantities in the bill of materials are per station and multiply with the number of MET stations on the intake form."
+  }
+]

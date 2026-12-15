@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { layoutDiff, type ProposalVersion } from '@proposal/shared';
+import { layoutDiff, type ProposalVersion, type TemplateMeta } from '@proposal/shared';
+import { bomSectionsFor, downloadBomWorkbook } from '../bomBundle';
 import { api } from '../api';
 import type { ProposalCtx } from './ProposalPage';
 
@@ -14,6 +15,21 @@ export function VersionsPanel({ ctx }: { ctx: ProposalCtx }) {
   const [auditItems, setAudit] = useState<{ action: string; userName: string; at: string }[]>([]);
   const [job, setJob] = useState<{ jobId: string; status: string; error?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [library, setLibrary] = useState<Map<string, TemplateMeta>>(new Map());
+
+  useEffect(() => {
+    api.templates(true).then((r) => setLibrary(new Map(r.items.map((t) => [t.templateId, t]))), () => undefined);
+  }, []);
+
+  async function bomExcel(v: ProposalVersion) {
+    try {
+      const sections = await bomSectionsFor(v.pages ?? [], v.intakeSnapshot, library);
+      if (!sections.length) throw new Error('This version has no engineering sections with a bill of materials');
+      downloadBomWorkbook(`${ctx.proposal.number} v${v.version} BOM.xlsx`, `${ctx.proposal.number} ${ctx.proposal.name} v${v.version} — bill of materials`, sections);
+    } catch (e) {
+      ctx.handleError(e);
+    }
+  }
 
   const load = useCallback(async () => {
     const [v, a] = await Promise.all([api.versions(id), api.audit(id)]);
@@ -105,6 +121,7 @@ export function VersionsPanel({ ctx }: { ctx: ProposalCtx }) {
           onDownload={() => void run(() => api.download(id, v.version))}
           onExtract={(body) => void run(() => api.extract(id, v.version, body))}
           onExport={() => void exportIntake(v.version)}
+          onBom={() => void bomExcel(v)}
         />
       ))}
       {!versions.length && <div className="muted">No versions yet. Compile to create version 1.</div>}
@@ -129,12 +146,14 @@ function VersionCard({
   onDownload,
   onExtract,
   onExport,
+  onBom,
 }: {
   v: ProposalVersion;
   previous?: ProposalVersion;
   onDownload: () => void;
   onExtract: (body: { templateIds?: string[]; ranges?: { from: number; to: number }[] }) => void;
   onExport: () => void;
+  onBom: () => void;
 }) {
   const [section, setSection] = useState('');
   const [range, setRange] = useState('');
@@ -176,6 +195,7 @@ function VersionCard({
           <button onClick={onDownload} disabled={!ready} className="primary">
             Download PDF
           </button>
+          <button onClick={onBom}>BOM (Excel)</button>
           <button onClick={onExport}>Export intake JSON</button>
         </div>
       </div>

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, GripVertical, Plus, Save, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, FilePlus2, GripVertical, PencilLine, Plus, Save, X } from 'lucide-react';
 import { formatPageList, parsePageList, type ProductTemplate, type ProposalTemplate, type TemplateMeta } from '@proposal/shared';
 import { api, templateBytes } from '../api';
 import { useSession } from '../App';
 import { PdfThumb } from '../components/Thumb';
 import { Modal, Skeleton, timeAgo, useToast } from '../ui';
+import { TemplateEditor } from './TemplateEditor';
 
 type Draft = Omit<ProductTemplate, 'updatedAt' | 'updatedBy'> & { updatedAt?: string; isNew?: boolean };
 
@@ -22,6 +23,8 @@ export function ProductTemplatesPage() {
   const [pick, setPick] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
   const [dragIdx, setDragIdx] = useState<number | null>(null);
+  /** Section open in the inline editor: an id, '' for a new section, null when closed. */
+  const [editing, setEditing] = useState<string | null>(null);
 
   async function load(select?: string) {
     const r = await api.products();
@@ -184,14 +187,19 @@ export function ProductTemplatesPage() {
                 Sections <span className="muted">({draft.sections.length} · {totalPages(draft)} pages)</span>
               </h3>
               {admin && (
-                <button
-                  onClick={() => {
-                    setPick(new Set());
-                    setAdding(true);
-                  }}
-                >
-                  <Plus size={16} /> Add sections
-                </button>
+                <div className="row">
+                  <button onClick={() => setEditing('')}>
+                    <FilePlus2 size={16} /> New section
+                  </button>
+                  <button
+                    onClick={() => {
+                      setPick(new Set());
+                      setAdding(true);
+                    }}
+                  >
+                    <Plus size={16} /> Add sections
+                  </button>
+                </div>
               )}
             </div>
             <ol className="sec-list">
@@ -217,7 +225,9 @@ export function ProductTemplatesPage() {
                     )}
                     <div className="grow">
                       <div>
-                        <strong className="small">{s.templateId}</strong> <span className="small">{t?.title ?? 'not in the section library'}</span>
+                        <button className="link sec-open" onClick={() => setEditing(s.templateId)} title="Open and edit this section">
+                          <strong className="small">{s.templateId}</strong> <span className="small">{t?.title ?? 'not in the section library'}</span> <PencilLine size={13} />
+                        </button>
                         {t?.docType === 'engineering' && <span className="badge">BOM</span>}
                       </div>
                       <div className="row xsmall muted">
@@ -263,6 +273,23 @@ export function ProductTemplatesPage() {
           <div className="card muted">Choose a template, or create one.</div>
         )}
       </div>
+
+      {editing !== null && (
+        <Modal title={editing ? `Section ${editing}` : 'New section for this template'} onClose={() => setEditing(null)} wide>
+          <TemplateEditor
+            key={editing || 'new'}
+            sectionId={editing || null}
+            onDone={(savedId) => {
+              api.templates().then((r) => setLibrary(r.items), () => undefined);
+              if (!editing && savedId && draft && !draft.sections.some((x) => x.templateId === savedId)) {
+                edit({ sections: [...draft.sections, { templateId: savedId }] });
+                toast('ok', `${savedId} added to this template — save the template to keep it`);
+              }
+              setEditing(null);
+            }}
+          />
+        </Modal>
+      )}
 
       {adding && draft && (
         <Modal title="Add sections" onClose={() => setAdding(false)} wide>

@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, FilePlus2, Replace, Save, Trash2 } from 'lucide-react';
 import { countPages, parseBomCsv, type BomLine, type Condition, type DocType, type ProposalTemplate, type TemplateMeta, type TemplateVersion } from '@proposal/shared';
 import { BomEditor } from '../components/BomEditor';
+import { clearBomCache } from '../bomBundle';
 import { api, templateBytes } from '../api';
 import { useSession } from '../App';
 import { ConditionEditor } from '../components/ConditionEditor';
@@ -15,18 +16,23 @@ type Upload = { fileId: string; name: string; uploadKey: string; bytes: Uint8Arr
 let seq = 0;
 const nextKey = () => `k${++seq}`;
 
-export function TemplateEditor() {
-  const { templateId: routeId } = useParams();
+/** Section editor: a route page (/sections/:id) or embedded in a template (`sectionId` + `onDone`). */
+export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | null; onDone?: (savedId?: string) => void } = {}) {
+  const params0 = useParams();
+  const embedded = onDone !== undefined;
+  const routeId = embedded ? sectionId ?? undefined : params0.templateId;
   const isNew = !routeId;
   const [params] = useSearchParams();
   const returnTo = params.get('returnTo');
   const nav = useNavigate();
   const toast = useToast();
-  const { me } = useSession();
+  const { me, schema } = useSession();
+  const numericFields = schema.fields.filter((f) => f.type === 'number');
   const admin = me.role === 'Admin';
 
   const [meta, setMeta] = useState<TemplateMeta | null>(null);
   const [versions, setVersions] = useState<TemplateVersion[]>([]);
+  const [mult, setMult] = useState<{ fields: string[]; unit: string }>({ fields: [], unit: '' });
   const [form, setForm] = useState({ templateId: (params.get('id') ?? '').toUpperCase(), title: params.get('title') ?? '', category: 'design', owningTeam: 'Engineering', defaultOrder: '1000', kind: 'section', docType: 'text' as DocType });
   const [bom, setBom] = useState<BomLine[]>([]);
   const [bomDirty, setBomDirty] = useState(false);
@@ -75,6 +81,7 @@ export function TemplateEditor() {
           kind: r.template.kind,
           docType: r.template.docType ?? 'text',
         });
+        setMult({ fields: r.template.bomMultiplierFields ?? [], unit: r.template.bomUnitName ?? '' });
         setBom(r.versions.find((x) => x.version === r.template.latestVersion)?.bom ?? []);
         setBomDirty(false);
         const latest = r.versions.find((x) => x.version === r.template.latestVersion);
@@ -159,6 +166,8 @@ export function TemplateEditor() {
         owningTeam: form.owningTeam,
         kind: form.kind as TemplateMeta['kind'],
         docType: form.docType,
+        bomMultiplierFields: mult.fields,
+        bomUnitName: mult.unit,
         defaultOrder: Number(form.defaultOrder),
         pages: items.map((it) =>
           it.from === 'template' ? { from: 'template' as const, v: it.v, p: it.p } : { from: 'upload' as const, uploadKey: uploads.get(it.fileId)!.uploadKey, p: it.p },
@@ -172,7 +181,9 @@ export function TemplateEditor() {
       toast('ok', `${r.template.templateId} v${r.template.latestVersion} published (${r.template.pageCount} pages)${r.linkedRule ? ` · rule ${r.linkedRule.id} added` : ''}`);
       setDirty(false);
       setUploads(new Map());
-      if (isNew && returnTo) nav(returnTo);
+      clearBomCache(r.template.templateId);
+      if (embedded) onDone?.(r.template.templateId);
+      else if (isNew && returnTo) nav(returnTo);
       else if (isNew) nav(`/sections/${r.template.templateId}`, { replace: true });
       else {
         const d = await api.template(templateId);
@@ -190,7 +201,8 @@ export function TemplateEditor() {
   async function saveDetails() {
     if (!meta) return;
     try {
-      const r = await api.updateTemplate(meta.templateId, { title: form.title, category: form.category, defaultOrder: Number(form.defaultOrder), docType: form.docType });
+      const r = await api.updateTemplate(meta.templateId, { title: form.title, category: form.category, defaultOrder: Number(form.defaultOrder), docType: form.docType, bomMultiplierFields: mult.fields, bomUnitName: mult.unit });
+      clearBomCache(meta.templateId);
       setMeta(r.template);
       toast('ok', 'Details saved');
     } catch (e) {
@@ -212,9 +224,11 @@ export function TemplateEditor() {
     <section>
       <header className="page-head">
         <div>
-          <button className="link small" onClick={() => nav(returnTo ?? '/sections')}>
-            <ArrowLeft size={14} /> {returnTo ? 'Back to rules' : 'Section library'}
-          </button>
+          {!embedded && (
+            <button className="link small" onClick={() => nav(returnTo ?? '/sections')}>
+              <ArrowLeft size={14} /> {returnTo ? 'Back to rules' : 'Section library'}
+            </button>
+          )}
           <h1>{isNew ? 'New section' : `${meta!.templateId} — ${meta!.title}`}</h1>
           {!isNew && (
             <p className="muted small">
@@ -395,6 +409,35 @@ export function TemplateEditor() {
 
           {form.docType === 'engineering' && (
             <div className="card">
+              <h3>BOM quantity</h3>
+              <p className="muted xsmall">Multiply this BOM by intake answers (summed). Leave all unticked for one set per proposal.</p>
+              <div className="checks">
+                {numericFields.map((f) => (
+                  <label key={f.key}>
+                    <input
+                      type="checkbox"
+                      disabled={!admin}
+                      checked={mult.fields.includes(f.key)}
+                      onChange={(e) => setMult({ ...mult, fields: e.target.checked ? [...mult.fields, f.key] : mult.fields.filter((x) => x !== f.key) })}
+                    />
+                    {f.label}
+                  </label>
+                ))}
+              </div>
+              <div className="field mt">
+                <label>Name of one unit (e.g. FNE, MET station)</label>
+                <input value={mult.unit} disabled={!admin} onChange={(e) => setMult({ ...mult, unit: e.target.value })} />
+              </div>
+              {admin && !isNew && (
+                <button className="small" onClick={() => void saveDetails()}>
+                  Save quantity settings
+                </button>
+              )}
+            </div>
+          )}
+
+          {form.docType === 'engineering' && (
+            <div className="card">
               <BomEditor
                 lines={bom}
                 readOnly={!admin}
@@ -418,6 +461,7 @@ export function TemplateEditor() {
                     : async () => {
                         try {
                           await api.setBom(meta!.templateId, bom);
+                          clearBomCache(meta!.templateId);
                           setBomDirty(false);
                           toast('ok', `Bill of materials saved on v${meta!.latestVersion}`);
                         } catch (e) {

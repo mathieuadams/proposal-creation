@@ -9,7 +9,7 @@ import {
   bomCsv,
   bomMarkdown,
   renderTextDoc,
-  type BomLine,
+  type BomSection,
   type BomPlacement,
   type ProductTemplate,
   type AppendixDoc,
@@ -20,6 +20,7 @@ import { api, sourceBytes } from '../api';
 import { getConfig } from '../config';
 import { Modal, useToast } from '../ui';
 import { downloadText } from '../components/BomEditor';
+import { bomSectionsFor, downloadBomWorkbook } from '../bomBundle';
 import { ChevronDown, ChevronUp, GripVertical } from 'lucide-react';
 import { PdfViewer, type PageLabel, type PdfViewerHandle } from '../components/PdfViewer';
 import { Thumb } from '../components/Thumb';
@@ -35,7 +36,6 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
   const [layout, setLayout] = useState<PageRef[]>(ctx.proposal.pages ?? []);
   const [includeCover, setIncludeCover] = useState(ctx.proposal.includeGeneratedCover);
   const [combinedBom, setCombinedBom] = useState<BomPlacement>(ctx.proposal.combinedBom ?? 'none');
-  const [bomBySrc, setBomBySrc] = useState<Map<string, BomLine[]>>(new Map());
   const [showBom, setShowBom] = useState(false);
   const [products, setProducts] = useState<ProductTemplate[]>([]);
   const [productId, setProductId] = useState(ctx.proposal.productTemplateId ?? '');
@@ -73,28 +73,19 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
   const latest = (src: string) => (src.startsWith(APPENDIX_PREFIX) ? docById.get(src)?.version : tplById.get(src)?.latestVersion);
   const blocks = useMemo(() => groupBlocks(layout), [layout]);
 
-  // Bills of materials of the engineering sections in this layout ("src@v" -> lines).
-  const engineeringKeys = useMemo(
-    () => [...new Set(layout.filter((x) => tplById.get(x.src)?.docType === 'engineering').map((x) => `${x.src}@${x.v}`))],
-    [layout, tplById],
-  );
+  // Bills of materials of the engineering sections in this layout, multiplied by the intake counts.
+  const [bomSections, setBomSections] = useState<BomSection[]>([]);
   useEffect(() => {
-    const missing = [...new Set(engineeringKeys.filter((k) => !bomBySrc.has(k)).map((k) => k.slice(0, k.lastIndexOf('@'))))];
-    if (!missing.length) return;
-    void Promise.all(missing.map((src) => api.template(src).then((r) => r.versions.map((v) => [`${src}@${v.version}`, v.bom ?? []] as const)))).then(
-      (all) => setBomBySrc((m) => new Map([...m, ...all.flat()])),
+    let cancelled = false;
+    bomSectionsFor(layout, ctx.answers, tplById).then(
+      (x) => !cancelled && setBomSections(x),
       () => undefined,
     );
-  }, [engineeringKeys, bomBySrc]);
-  const bomRows = useMemo(
-    () =>
-      aggregateBom(
-        engineeringKeys
-          .map((k) => ({ src: k.slice(0, k.lastIndexOf('@')), lines: bomBySrc.get(k) ?? [] }))
-          .filter((x) => x.lines.length),
-      ),
-    [engineeringKeys, bomBySrc],
-  );
+    return () => {
+      cancelled = true;
+    };
+  }, [layout, ctx.answers, tplById]);
+  const bomRows = useMemo(() => aggregateBom(bomSections), [bomSections]);
 
   /** Replace library pages with a template's sections (latest versions); appendix pages are kept. */
   function applyProduct(id: string) {
@@ -276,7 +267,7 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
         : undefined;
       let full = layout;
       if (combinedBom !== 'none' && bomRows.length) {
-        const doc = await renderTextDoc(bomMarkdown(bomRows), 'Combined bill of materials');
+        const doc = await renderTextDoc(bomMarkdown(bomRows, 'Combined bill of materials', bomSections), 'Combined bill of materials');
         sources.set('COMBINED-BOM@1', doc.bytes);
         const bp = Array.from({ length: doc.pageCount }, (_, i) => ({ src: 'COMBINED-BOM', v: 1, p: i + 1 }));
         full = combinedBom === 'top' ? [...bp, ...layout] : [...layout, ...bp];
@@ -530,6 +521,13 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
           <button className="small" disabled={!bomRows.length} onClick={() => setShowBom(true)}>
             View BOM ({bomRows.length} parts)
           </button>
+          <button
+            className="small"
+            disabled={!bomRows.length}
+            onClick={() => downloadBomWorkbook(`${ctx.proposal.number} BOM.xlsx`, `${ctx.proposal.number} ${ctx.proposal.name} — bill of materials`, bomSections, bomRows)}
+          >
+            Excel
+          </button>
         </div>
         {busy && <div className="muted">{busy}</div>}
         {notice && (
@@ -703,9 +701,14 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
 
       {showBom && (
         <Modal title={`Combined bill of materials — ${bomRows.length} parts`} onClose={() => setShowBom(false)} wide>
-          <p className="muted small">
-            Summed across {new Set(bomRows.flatMap((r) => r.usedIn.map((u) => u.src))).size} engineering sections in this layout. Parts used by several sections are added together.
-          </p>
+          <p className="muted small">Quantities are per unit × the number of units from the intake form, then summed across sections. Parts used by several sections are highlighted.</p>
+          <div className="unit-chips">
+            {bomSections.map((s) => (
+              <span key={s.src} className={`chip ${(s.units ?? 1) === 0 ? 'zero' : ''}`}>
+                <strong>{s.units ?? 1}</strong> × {s.unitName ?? 'unit'} · {s.src}
+              </span>
+            ))}
+          </div>
           <div className="table-scroll">
             <table className="grid">
               <thead>
@@ -734,6 +737,9 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
           </div>
           <div className="row end">
             <button onClick={() => downloadText(`${ctx.proposal.number} combined BOM.csv`, bomCsv(bomRows))}>Download CSV</button>
+            <button onClick={() => downloadBomWorkbook(`${ctx.proposal.number} BOM.xlsx`, `${ctx.proposal.number} ${ctx.proposal.name} — bill of materials`, bomSections, bomRows)}>
+              Download Excel (roll-up + sections)
+            </button>
             <button className="primary" onClick={() => setShowBom(false)}>
               Close
             </button>

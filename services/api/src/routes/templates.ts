@@ -67,6 +67,8 @@ export async function register(event: Event, user: User): Promise<Result> {
     kind?: TemplateKind;
     owningTeam?: string;
     docType?: DocType;
+    bomMultiplierFields?: string[];
+    bomUnitName?: string;
     defaultOrder?: number;
     uploadKey?: string;
     /**
@@ -161,6 +163,7 @@ export async function register(event: Event, user: User): Promise<Result> {
     category: String(b.category ?? existing?.category ?? 'design').slice(0, 60),
     owningTeam: String(b.owningTeam ?? existing?.owningTeam ?? 'Engineering').slice(0, 60),
     docType: b.docType === 'engineering' || b.docType === 'text' ? b.docType : existing?.docType ?? 'text',
+    ...multiplierFields(b, existing),
     defaultOrder,
     latestVersion: version,
     status: 'active',
@@ -201,7 +204,7 @@ export async function register(event: Event, user: User): Promise<Result> {
 
 export async function update(id: string, event: Event, user: User): Promise<Result> {
   requireRole(user, 'Admin');
-  const b = parseBody<{ status?: string; title?: string; defaultOrder?: number; category?: string; docType?: string }>(event);
+  const b = parseBody<{ status?: string; title?: string; defaultOrder?: number; category?: string; docType?: string; bomMultiplierFields?: string[]; bomUnitName?: string }>(event);
   const meta = await getItem<TemplateMeta>(keys.template(id));
   if (!meta) throw notFound('Template');
   const next: TemplateMeta = {
@@ -211,6 +214,7 @@ export async function update(id: string, event: Event, user: User): Promise<Resu
     ...(typeof b.category === 'string' && b.category.trim() ? { category: b.category.trim().slice(0, 60) } : {}),
     ...(Number.isInteger(b.defaultOrder) ? { defaultOrder: Number(b.defaultOrder) } : {}),
     ...(b.docType === 'text' || b.docType === 'engineering' ? { docType: b.docType } : {}),
+    ...multiplierFields(b, meta),
   };
   await ddb.send(
     new PutCommand({
@@ -289,4 +293,16 @@ export async function setBom(id: string, event: Event, user: User): Promise<Resu
     );
   }
   return json(200, { templateId: id, version, lines });
+}
+
+/** BOM multiplier settings: numeric intake field keys (summed) and the name of one unit. */
+function multiplierFields(b: { bomMultiplierFields?: unknown; bomUnitName?: unknown }, existing?: TemplateMeta): Pick<TemplateMeta, 'bomMultiplierFields' | 'bomUnitName'> {
+  const fields =
+    b.bomMultiplierFields === undefined
+      ? existing?.bomMultiplierFields
+      : Array.isArray(b.bomMultiplierFields)
+        ? b.bomMultiplierFields.map(String).filter((k) => /^[a-zA-Z][a-zA-Z0-9]{1,40}$/.test(k)).slice(0, 10)
+        : undefined;
+  const unit = b.bomUnitName === undefined ? existing?.bomUnitName : String(b.bomUnitName).trim().slice(0, 40) || undefined;
+  return { ...(fields?.length ? { bomMultiplierFields: fields } : {}), ...(unit ? { bomUnitName: unit } : {}) };
 }

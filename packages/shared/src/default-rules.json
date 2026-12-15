@@ -284,6 +284,29 @@
       "include": [
         "DWG-04-FIBER"
       ]
+    },
+    {
+      "id": "R-MET",
+      "description": "MET station section when the site has MET stations",
+      "match": "all",
+      "conditions": [
+        {
+          "field": "metStationCount",
+          "op": "gt",
+          "value": 0
+        }
+      ],
+      "when": {
+        ">": [
+          {
+            "var": "metStationCount"
+          },
+          0
+        ]
+      },
+      "include": [
+        "SDD-13-MET-STATION"
+      ]
     }
   ]
 }
