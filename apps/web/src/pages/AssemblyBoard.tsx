@@ -4,6 +4,7 @@ import {
   groupBlocks,
   makeCoverPage,
   mergePages,
+  upgradeSource,
   type AppendixDoc,
   type PageRef,
   type TemplateMeta,
@@ -82,12 +83,34 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
     Array.from({ length: d.pageCount }, (_, i) => ({ src: `${APPENDIX_PREFIX}${d.docId}`, v: d.version, p: i + 1, r: 'manual' }));
 
   /** Move every page of a source to its newest version, dropping pages that no longer exist. */
-  function upgrade(src: string) {
-    const v = latest(src);
-    const n = src.startsWith(APPENDIX_PREFIX) ? docById.get(src)?.pageCount : tplById.get(src)?.pageCount;
-    if (!v || !n) return;
-    change(layout.filter((x) => x.src !== src || x.p <= n).map((x) => (x.src === src ? { ...x, v } : x)));
+  /** Page counts of every version of a source, so a whole-template run can grow with the new version. */
+  async function versionCounts(src: string): Promise<Map<number, number>> {
+    if (src.startsWith(APPENDIX_PREFIX)) {
+      const d = docById.get(src) as (AppendixDoc & { versions?: Record<string, number> }) | undefined;
+      return new Map(Object.entries(d?.versions ?? {}).map(([k, n]) => [Number(k), n]));
+    }
+    const r = await api.template(src);
+    return new Map(r.versions.map((x) => [x.version, x.pageCount]));
   }
+
+  async function upgradeAll(srcs: string[]) {
+    try {
+      let next = layout;
+      for (const src of srcs) {
+        const v = latest(src);
+        const counts = await versionCounts(src);
+        const n = v ? counts.get(v) : undefined;
+        if (!v || !n) continue;
+        next = upgradeSource(next, src, v, n, (old) => counts.get(old));
+      }
+      change(next);
+    } catch (e) {
+      ctx.handleError(e);
+    }
+  }
+
+  const upgrade = (src: string) => void upgradeAll([src]);
+  const outdated = [...new Set(layout.filter((x) => (latest(x.src) ?? x.v) > x.v).map((x) => x.src))];
 
   async function runRules() {
     setBusy('Applying the intake form rules…');
@@ -382,6 +405,14 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
             </button>{' '}
             <button className="small" onClick={() => setPending(null)}>
               Cancel
+            </button>
+          </div>
+        )}
+        {outdated.length > 0 && ctx.canEdit && (
+          <div className="warn-box">
+            Newer versions available: {outdated.map((s) => (s.startsWith(APPENDIX_PREFIX) ? docById.get(s)?.title ?? 'appendix' : s)).join(', ')}.{' '}
+            <button className="primary small" onClick={() => void upgradeAll(outdated)}>
+              Update all
             </button>
           </div>
         )}

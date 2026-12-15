@@ -271,3 +271,36 @@ export function layoutDiff(before: PageRef[], after: PageRef[]): { added: string
     changed: [...b.keys()].filter((k) => a.has(k) && a.get(k) !== b.get(k)),
   };
 }
+
+/**
+ * Move every page of `src` to version `newV`. A run that held the whole old version
+ * (pages 1..N in order) becomes the whole new version, so added pages are picked up;
+ * a hand-picked subset keeps its page numbers (minus any past the new page count).
+ */
+export function upgradeSource(
+  layout: PageRef[],
+  src: string,
+  newV: number,
+  newCount: number,
+  oldCount: (v: number) => number | undefined,
+): PageRef[] {
+  const out: PageRef[] = [];
+  let i = 0;
+  while (i < layout.length) {
+    const x = layout[i]!;
+    if (x.src !== src) {
+      out.push(x);
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j + 1 < layout.length && layout[j + 1]!.src === src && layout[j + 1]!.v === x.v) j++;
+    const run = layout.slice(i, j + 1);
+    const n = oldCount(x.v);
+    const whole = n !== undefined && run.length === n && run.every((r, k) => r.p === k + 1);
+    if (whole) for (let p = 1; p <= newCount; p++) out.push({ ...x, v: newV, p });
+    else for (const r of run) if (r.p <= newCount) out.push({ ...r, v: newV });
+    i = j + 1;
+  }
+  return out;
+}

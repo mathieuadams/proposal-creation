@@ -16,6 +16,7 @@ import {
   normaliseIntake,
   parsePageList,
   renderTextDoc,
+  upgradeSource,
   selectSections,
   validateIntake,
 } from '../src/index';
@@ -143,5 +144,14 @@ describe('page layouts', () => {
     const long = Array.from({ length: 120 }, (_, i) => `Line ${i} of a long appendix paragraph.`).join('\n\n');
     expect((await renderTextDoc(md)).pageCount).toBe(1);
     expect((await renderTextDoc(long)).pageCount).toBeGreaterThan(1);
+  });
+});
+
+describe('template upgrades', () => {
+  it('a whole template picks up added pages; a subset keeps its pages', () => {
+    const whole = [1, 2, 3, 4, 5].map((p) => ({ src: 'T', v: 1, p }));
+    expect(upgradeSource(whole, 'T', 2, 8, () => 5).map((x) => `${x.v}.${x.p}`)).toEqual(['2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.7', '2.8']);
+    const subset = [{ src: 'A', v: 1, p: 1 }, { src: 'T', v: 1, p: 3 }, { src: 'T', v: 1, p: 1 }];
+    expect(upgradeSource(subset, 'T', 2, 2, () => 5).map((x) => `${x.src}${x.v}.${x.p}`)).toEqual(['A1.1', 'T2.1']);
   });
 });
