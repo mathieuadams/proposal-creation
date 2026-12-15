@@ -1,3 +1,4 @@
+import { getGroup } from './library';
 import { createHash, randomUUID } from 'node:crypto';
 import { DeleteObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
@@ -13,6 +14,7 @@ import {
   type TemplateVersion,
   type DocType,
   cleanBomLines,
+  libraryCategory,
 } from '@proposal/shared';
 import { ddb, env, getObjectBytes, nowIso, presignGet, presignPut, s3 } from '../lib/aws';
 import { requireRole, type User } from '../lib/auth';
@@ -64,6 +66,7 @@ export async function register(event: Event, user: User): Promise<Result> {
     templateId?: string;
     title?: string;
     category?: string;
+    groupId?: string | null;
     kind?: TemplateKind;
     owningTeam?: string;
     docType?: DocType;
@@ -156,11 +159,12 @@ export async function register(event: Event, user: User): Promise<Result> {
   await s3.send(new PutObjectCommand({ Bucket: env.bucket, Key: s3Key, Body: bytes, ContentType: 'application/pdf' }));
 
   const ts = nowIso();
+  const place = await placement(b, existing);
   const meta: TemplateMeta = {
     templateId,
     title,
     kind,
-    category: String(b.category ?? existing?.category ?? 'design').slice(0, 60),
+    ...place,
     owningTeam: String(b.owningTeam ?? existing?.owningTeam ?? 'Engineering').slice(0, 60),
     docType: b.docType === 'engineering' || b.docType === 'text' ? b.docType : existing?.docType ?? 'text',
     ...multiplierFields(b, existing),
@@ -213,18 +217,21 @@ export async function register(event: Event, user: User): Promise<Result> {
 
 export async function update(id: string, event: Event, user: User): Promise<Result> {
   requireRole(user, 'Admin');
-  const b = parseBody<{ status?: string; title?: string; defaultOrder?: number; category?: string; docType?: string; bomMultiplierFields?: string[]; bomUnitName?: string }>(event);
+  const b = parseBody<{ status?: string; title?: string; defaultOrder?: number; category?: string; groupId?: string | null; docType?: string; bomMultiplierFields?: string[]; bomUnitName?: string }>(event);
   const meta = await getItem<TemplateMeta>(keys.template(id));
   if (!meta) throw notFound('Template');
   // Unticking every quantity field or clearing the unit name must clear them.
   const kept: TemplateMeta = { ...meta };
   if (b.bomMultiplierFields !== undefined) delete kept.bomMultiplierFields;
   if (b.bomUnitName !== undefined) delete kept.bomUnitName;
+  if (b.groupId !== undefined || b.category !== undefined) {
+    delete kept.groupId;
+    Object.assign(kept, await placement(b, meta));
+  }
   const next: TemplateMeta = {
     ...kept,
     ...(b.status === 'active' || b.status === 'retired' ? { status: b.status } : {}),
     ...(typeof b.title === 'string' && b.title.trim() ? { title: b.title.trim().slice(0, 200) } : {}),
-    ...(typeof b.category === 'string' && b.category.trim() ? { category: b.category.trim().slice(0, 60) } : {}),
     ...(Number.isInteger(b.defaultOrder) ? { defaultOrder: Number(b.defaultOrder) } : {}),
     ...(b.docType === 'text' || b.docType === 'engineering' ? { docType: b.docType } : {}),
     ...multiplierFields(b, meta),
@@ -326,4 +333,14 @@ function multiplierFields(b: { bomMultiplierFields?: unknown; bomUnitName?: unkn
         : undefined;
   const unit = b.bomUnitName === undefined ? existing?.bomUnitName : String(b.bomUnitName).trim().slice(0, 40) || undefined;
   return { ...(fields?.length ? { bomMultiplierFields: fields } : {}), ...(unit ? { bomUnitName: unit } : {}) };
+}
+
+/** Category and library section of a subsection: the section decides the category. */
+async function placement(b: { category?: string; groupId?: string | null }, existing?: TemplateMeta): Promise<Pick<TemplateMeta, 'category' | 'groupId'>> {
+  const groupId = b.groupId === undefined ? existing?.groupId : b.groupId || undefined;
+  if (groupId) {
+    const g = await getGroup(groupId);
+    return { category: g.category, groupId };
+  }
+  return { category: libraryCategory(b.category ?? existing?.category) };
 }

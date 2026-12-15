@@ -1,5 +1,7 @@
 import { APPENDIX_PREFIX } from '@proposal/shared';
 import type {
+  AppUser,
+  SectionGroup,
   AppendixDoc,
   BomLine,
   BomPlacement,
@@ -145,7 +147,16 @@ export const api = {
       link?: { templateSetId: string; description?: string; match?: 'all' | 'any' | 'always'; conditions?: Condition[]; pages?: string };
     },
   ) => call<{ template: TemplateMeta; linkedRule?: SelectionRule }>('POST', '/templates', body),
-  updateTemplate: (id: string, body: Partial<TemplateMeta>) => call<{ template: TemplateMeta }>('PATCH', `/templates/${id}`, body),
+  updateTemplate: (id: string, body: Partial<Omit<TemplateMeta, 'groupId'>> & { groupId?: string | null }) => call<{ template: TemplateMeta }>('PATCH', `/templates/${id}`, body),
+  groups: () => call<{ items: SectionGroup[] }>('GET', '/library/groups'),
+  createGroup: (body: { name: string; category: string }) => call<{ group: SectionGroup }>('POST', '/library/groups', body),
+  updateGroup: (id: string, body: Partial<Pick<SectionGroup, 'name' | 'category' | 'order'>>) => call<{ group: SectionGroup }>('PUT', `/library/groups/${id}`, body),
+  deleteGroup: (id: string) => call<{ ok: true }>('DELETE', `/library/groups/${id}`),
+  users: () => call<{ items: AppUser[] }>('GET', '/users'),
+  createUser: (body: { email: string; name?: string; role: Role; sendEmail?: boolean }) => call<{ user: AppUser; temporaryPassword: string }>('POST', '/users', body),
+  setUserRole: (username: string, role: Role) => call<{ ok: true }>('PUT', `/users/${encodeURIComponent(username)}/role`, { role }),
+  setUserEnabled: (username: string, enabled: boolean) => call<{ ok: true }>('PUT', `/users/${encodeURIComponent(username)}/enabled`, { enabled }),
+  resetPassword: (username: string) => call<{ temporaryPassword: string }>('POST', `/users/${encodeURIComponent(username)}/reset-password`),
   rules: () => call<{ ruleSet: RuleSet }>('GET', '/rules'),
 };
 

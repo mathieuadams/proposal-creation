@@ -47,6 +47,8 @@ export interface SelectionRule {
   /** Editor form of the rule. Empty list + match "always" means the rule always fires. */
   conditions?: Condition[];
   match?: 'all' | 'any' | 'always';
+  /** Library category the rule is filed under in Rule creation. */
+  category?: string;
   /**
    * What the rule adds. Each entry is a template id ("SDD-08-IGNITION") or a template id
    * with a page subset ("SDD-07-ARCH:1-3,6"), pages counted inside that template.
@@ -81,6 +83,8 @@ export interface TemplateMeta {
   title: string;
   kind: TemplateKind;
   category: string;
+  /** Library section this subsection belongs to (see SectionGroup). */
+  groupId?: string;
   owningTeam?: string;
   docType?: DocType;
   /**

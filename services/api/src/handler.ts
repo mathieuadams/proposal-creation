@@ -7,6 +7,8 @@ import * as S from './routes/proposalTemplates';
 import * as C from './routes/clients';
 import * as F from './routes/schema';
 import * as PT from './routes/products';
+import * as L from './routes/library';
+import * as U from './routes/users';
 
 type Handler = (event: Event, user: User, params: string[]) => Promise<Result>;
 
@@ -15,6 +17,8 @@ const TPL = '([A-Z0-9][A-Z0-9-]{1,62})';
 const NUM = '(\\d{1,6})';
 const DOC = '([a-f0-9-]{8})';
 const SET = '([A-Z0-9][A-Z0-9-]{1,40})';
+const USER = '([^/]{1,200})';
+const dec = (s: string | undefined) => decodeURIComponent(s ?? '');
 
 const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/me$/, async (_e, u) => json(200, u)],
@@ -66,6 +70,17 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', /^\/proposal-templates$/, (e, u) => S.create(e, u)],
   ['GET', re(`/proposal-templates/${SET}`), (_e, _u, [id]) => S.get(id!)],
   ['PUT', re(`/proposal-templates/${SET}`), (e, u, [id]) => S.update(id!, e, u)],
+
+  ['GET', /^\/library\/groups$/, () => L.list()],
+  ['POST', /^\/library\/groups$/, (e, u) => L.create(e, u)],
+  ['PUT', re(`/library/groups/${UUID}`), (e, u, [id]) => L.update(id!, e, u)],
+  ['DELETE', re(`/library/groups/${UUID}`), (_e, u, [id]) => L.remove(id!, u)],
+
+  ['GET', /^\/users$/, (_e, u) => U.list(u)],
+  ['POST', /^\/users$/, (e, u) => U.create(e, u)],
+  ['PUT', re(`/users/${USER}/role`), (e, u, [n]) => U.updateRole(dec(n), e, u)],
+  ['PUT', re(`/users/${USER}/enabled`), (e, u, [n]) => U.setEnabled(dec(n), e, u)],
+  ['POST', re(`/users/${USER}/reset-password`), (_e, u, [n]) => U.resetPassword(dec(n), u)],
 
   ['GET', /^\/rules$/, () => T.getRules()],
   ['PUT', /^\/rules$/, (e, u) => T.publishRules(e, u)],

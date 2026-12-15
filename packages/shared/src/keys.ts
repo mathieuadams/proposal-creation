@@ -19,6 +19,7 @@ export const keys = {
   schema: (v: number) => ({ PK: 'SCHEMA', SK: `VER#${pad(v)}` }),
   schemaActive: () => ({ PK: 'SCHEMA', SK: 'ACTIVE' }),
   appendix: (proposalId: string, docId: string) => ({ PK: `PROP#${proposalId}`, SK: `APPX#${docId}` }),
+  sectionGroup: (id: string) => ({ PK: `LIBGROUP#${id}`, SK: 'META' }),
   counter: (year: number) => ({ PK: `COUNTER#${year}`, SK: 'COUNTER' }),
 };
 

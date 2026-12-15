@@ -292,3 +292,31 @@ a.link-badge:hover { filter: brightness(.95); text-decoration: underline; }
 .small-table { max-height: 300px; }
 .small-table .grid td, .small-table .grid th { padding: 6px 8px; font-size: 12.5px; }
 .section-off { padding: 10px 16px; margin-bottom: 14px; border: 1px dashed var(--line); border-radius: var(--radius); }
+
+/* Section library tree */
+.lib-cat { margin-bottom: 26px; }
+.lib-cat-head { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 10px; }
+.lib-cat-head h2 { font-size: 18px; margin: 0; }
+.lib-group { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 10px; }
+.lib-group-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; gap: 10px; }
+.lib-group-head .link { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.lib-group > .tpl-grid, .lib-group > .pad { padding: 0 14px 14px; }
+.tpl-grid.compact { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.pad { padding: 8px 14px; }
+code.secret { font-size: 16px; padding: 8px 12px; background: var(--accent-soft); border-radius: 8px; user-select: all; }
+
+/* Rule creation */
+.rule-layout { display: grid; grid-template-columns: 240px 1fr; gap: 18px; align-items: start; }
+.rule-cats { display: flex; flex-direction: column; gap: 2px; }
+.rule-cats button { justify-content: space-between; text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: 8px; }
+.rule-cats button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.rule-row { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.rule-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inc-list { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.inc-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fafbfc; }
+.inc-item .grow { flex: 1; min-width: 0; }
+.inc-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; padding: 10px; border: 1px dashed var(--line); border-radius: 8px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 6px 12px; background: #fff; }
+.seg button.on { background: var(--accent); color: #fff; }
+@media (max-width: 900px) { .rule-layout { grid-template-columns: 1fr; } }

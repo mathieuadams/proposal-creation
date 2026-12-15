@@ -262,3 +262,17 @@ describe('major components', () => {
     expect(aggregateBom([{ src: 'X', lines: [{ partNumber: 'P', manufacturer: 'M', description: 'Core switch', qty: 1 }] }])[0]!.major).toBe(true);
   });
 });
+
+describe('library categories', () => {
+  it('maps old categories and files rules', async () => {
+    const { libraryCategory, ruleCategory } = await import('../src/library');
+    expect(libraryCategory('design')).toBe('Engineering and Design');
+    expect(libraryCategory('control narrative')).toBe('Control');
+    expect(libraryCategory('HMI')).toBe('HMI');
+    expect(libraryCategory('FAT')).toBe('FAT');
+    const tpl = new Map([['A', { category: 'Networking' }]]);
+    expect(ruleCategory({ include: ['A:1-2'] }, tpl)).toBe('Networking');
+    expect(ruleCategory({ category: 'ISO', include: ['A'] }, tpl)).toBe('ISO');
+    expect(ruleCategory({ include: ['MISSING'] }, tpl)).toBe('Engineering and Design');
+  });
+});
