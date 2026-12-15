@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import type { IntakeAnswers } from './types';
 
 export interface MergeInput {
@@ -55,41 +55,167 @@ export async function countPages(bytes: Uint8Array | ArrayBuffer): Promise<numbe
   return doc.getPageCount();
 }
 
-/** Simple generated cover page carrying the main intake fields (letter size). */
-export async function makeCoverPage(
-  intake: IntakeAnswers,
-  meta: { number: string; version: number; date: string; companyName?: string },
-): Promise<Uint8Array> {
+export interface CoverMeta {
+  number: string;
+  version: number;
+  date: string;
+  companyName?: string;
+  customer?: string;
+  projectName?: string;
+  projectNumber?: string;
+  /** Main title, e.g. "SCADA proposal". */
+  title?: string;
+}
+
+const wrap = (text: string, font: PDFFont, size: number, width: number): string[] => {
+  const out: string[] = [];
+  let line = '';
+  for (const w of text.split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${w}` : w;
+    if (font.widthOfTextAtSize(next, size) > width && line) {
+      out.push(line);
+      line = w;
+    } else line = next;
+  }
+  if (line) out.push(line);
+  return out;
+};
+const ascii = (v: unknown) =>
+  (Array.isArray(v) ? v.join(', ') : String(v ?? ''))
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[–—]/g, '-')
+    .replace(/›/g, '>')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
+
+/** Generated cover page (letter size): title, customer, project, number, location and key dates. */
+export async function makeCoverPage(intake: IntakeAnswers, meta: CoverMeta): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
+  doc.setProducer('Proposal Builder');
   const page = doc.addPage([612, 792]);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const ink = rgb(0.1, 0.1, 0.12);
-  const quiet = rgb(0.4, 0.4, 0.45);
-  if (meta.companyName) page.drawText(meta.companyName, { x: 56, y: 720, size: 12, font: bold, color: quiet });
-  page.drawText(String(intake.projectName ?? 'Untitled project'), { x: 56, y: 640, size: 26, font: bold, color: ink, maxWidth: 500 });
-  page.drawText(`SCADA proposal ${meta.number} · version ${meta.version}`, { x: 56, y: 608, size: 13, font, color: ink });
+  const ink = rgb(0.06, 0.09, 0.16);
+  const quiet = rgb(0.4, 0.42, 0.48);
+  const accent = rgb(0.31, 0.27, 0.9);
+  page.drawRectangle({ x: 0, y: 742, width: 612, height: 50, color: accent });
+  page.drawText(ascii(meta.companyName || 'Proposal'), { x: 56, y: 760, size: 14, font: bold, color: rgb(1, 1, 1) });
+  const typ = ascii(intake.proposalType);
+  page.drawText(ascii(meta.title || (typ ? `${typ}` : 'Proposal')).toUpperCase(), { x: 56, y: 660, size: 11, font: bold, color: accent });
+  let y = 625;
+  const projectName = ascii(meta.projectName || intake.projectName || 'Untitled project');
+  for (const line of wrap(projectName, bold, 30, 500).slice(0, 3)) {
+    page.drawText(line, { x: 56, y, size: 30, font: bold, color: ink });
+    y -= 36;
+  }
+  if (meta.customer) {
+    page.drawText(`Prepared for ${ascii(meta.customer)}`, { x: 56, y: y - 4, size: 15, font, color: ink, maxWidth: 500 });
+    y -= 30;
+  }
+  page.drawLine({ start: { x: 56, y: y - 6 }, end: { x: 556, y: y - 6 }, thickness: 1, color: rgb(0.89, 0.9, 0.93) });
+  y -= 36;
   const rows: [string, unknown][] = [
-    ['Proposal type', intake.proposalType],
+    ['Customer', meta.customer],
+    ['Project name', meta.projectName || intake.projectName],
+    ['Project number', meta.projectNumber],
+    ['Location', intake.siteLocation],
+    ['Proposal', `${meta.number} - version ${meta.version}`],
     ['Site type', intake.siteType],
     ['MW rating', intake.mwRating],
     ['Project owner', intake.projectOwner],
-    ['Opportunity owner', intake.opportunityOwner],
-    ['Location', intake.siteLocation],
     ['Interconnection', intake.interconnectionUtility],
-    ['SCADA HMI', intake.hmiPreference],
     ['Estimated COD', intake.codDate],
     ['Proposal due', intake.proposalDueDate],
   ];
-  let y = 540;
   for (const [label, value] of rows) {
-    if (value === undefined || value === null || value === '') continue;
-    page.drawText(label, { x: 56, y, size: 11, font, color: quiet });
-    page.drawText(Array.isArray(value) ? value.join(', ') : String(value), { x: 200, y, size: 11, font, color: ink, maxWidth: 356 });
-    y -= 22;
+    const v = ascii(value);
+    if (!v.trim()) continue;
+    page.drawText(label.toUpperCase(), { x: 56, y, size: 8.5, font: bold, color: quiet });
+    const lines = wrap(v, font, 12, 360).slice(0, 2);
+    lines.forEach((l, i) => page.drawText(l, { x: 196, y: y - i * 15, size: 12, font, color: ink }));
+    y -= 14 + lines.length * 15;
   }
-  page.drawText(`Generated ${meta.date}`, { x: 56, y: 56, size: 9, font, color: quiet });
+  page.drawText(`Date ${meta.date}`, { x: 56, y: 56, size: 10, font, color: quiet });
+  page.drawText(`${ascii(meta.number)} v${meta.version}`, { x: 556 - font.widthOfTextAtSize(`${ascii(meta.number)} v${meta.version}`, 10), y: 56, size: 10, font, color: quiet });
   return doc.save();
+}
+
+export interface TocEntry {
+  title: string;
+  /** First page in the final document (1-based). */
+  page: number;
+  /** 0 = section, 1 = sub-entry. */
+  level?: number;
+}
+
+const TOC_FIRST = 30;
+const TOC_NEXT = 36;
+/** Pages the table of contents needs for this many entries. */
+export const tocPageCount = (entries: number) => (entries <= TOC_FIRST ? 1 : 1 + Math.ceil((entries - TOC_FIRST) / TOC_NEXT));
+
+/** Generated table of contents with dotted leaders and page numbers. */
+export async function makeTocPages(entries: TocEntry[]): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.setProducer('Proposal Builder');
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const ink = rgb(0.06, 0.09, 0.16);
+  const quiet = rgb(0.6, 0.62, 0.68);
+  let page = doc.addPage([612, 792]);
+  page.drawText('Table of contents', { x: 56, y: 712, size: 22, font: bold, color: ink });
+  let y = 670;
+  let onPage = 0;
+  for (const e of entries) {
+    if (onPage >= (doc.getPageCount() === 1 ? TOC_FIRST : TOC_NEXT)) {
+      page = doc.addPage([612, 792]);
+      y = 730;
+      onPage = 0;
+    }
+    const f = e.level ? font : bold;
+    const x = 56 + (e.level ? 18 : 0);
+    const num = String(e.page);
+    const nw = font.widthOfTextAtSize(num, 11);
+    let title = ascii(e.title);
+    while (title.length > 4 && f.widthOfTextAtSize(title, 11) > 470 - (x - 56) - nw) title = `${title.slice(0, -2)}`;
+    page.drawText(title, { x, y, size: 11, font: f, color: ink });
+    const tw = f.widthOfTextAtSize(title, 11);
+    const dots = '.'.repeat(Math.max(0, Math.floor((556 - nw - 8 - (x + tw + 8)) / font.widthOfTextAtSize('.', 11))));
+    page.drawText(dots, { x: x + tw + 6, y, size: 11, font, color: quiet });
+    page.drawText(num, { x: 556 - nw, y, size: 11, font, color: ink });
+    y -= 18;
+    onPage++;
+  }
+  return doc.save();
+}
+
+/**
+ * Cover and table of contents for a layout. `titleOf` names each source; the TOC lists each source
+ * once, at its first page, counting the cover and the TOC pages themselves.
+ */
+export async function makeFrontMatter(
+  layout: { src: string; v: number; p: number }[],
+  titleOf: (src: string) => string,
+  opts: { cover?: { intake: IntakeAnswers; meta: CoverMeta }; toc?: boolean },
+): Promise<{ bytes?: Uint8Array; pageCount: number; entries: TocEntry[] }> {
+  const parts: Uint8Array[] = [];
+  if (opts.cover) parts.push(await makeCoverPage(opts.cover.intake, opts.cover.meta));
+  const firsts: { src: string; index: number }[] = [];
+  layout.forEach((x, i) => {
+    if (!firsts.some((f) => f.src === x.src)) firsts.push({ src: x.src, index: i });
+  });
+  let entries: TocEntry[] = [];
+  if (opts.toc && firsts.length) {
+    const front = parts.length + tocPageCount(firsts.length);
+    entries = firsts.map((f) => ({ title: titleOf(f.src), page: front + f.index + 1 }));
+    parts.push(await makeTocPages(entries));
+  }
+  if (!parts.length) return { pageCount: 0, entries };
+  const out = await PDFDocument.create();
+  for (const b of parts) {
+    const d = await PDFDocument.load(b);
+    (await out.copyPages(d, d.getPageIndices())).forEach((pg) => out.addPage(pg));
+  }
+  return { bytes: await out.save(), pageCount: out.getPageCount(), entries };
 }
 
 /**

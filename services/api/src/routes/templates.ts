@@ -1,4 +1,4 @@
-import { getGroup } from './library';
+import { getGroup, listCategories } from './library';
 import { createHash, randomUUID } from 'node:crypto';
 import { DeleteObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
@@ -342,5 +342,5 @@ async function placement(b: { category?: string; groupId?: string | null }, exis
     const g = await getGroup(groupId);
     return { category: g.category, groupId };
   }
-  return { category: libraryCategory(b.category ?? existing?.category) };
+  return { category: libraryCategory(b.category ?? existing?.category, await listCategories()) };
 }

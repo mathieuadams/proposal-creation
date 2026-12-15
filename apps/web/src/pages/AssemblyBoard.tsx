@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   APPENDIX_PREFIX,
   groupBlocks,
-  makeCoverPage,
+  makeFrontMatter,
   mergePages,
   upgradeSource,
   aggregateBom,
@@ -35,6 +35,7 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
   const [docs, setDocs] = useState<AppendixDoc[]>([]);
   const [layout, setLayout] = useState<PageRef[]>(ctx.proposal.pages ?? []);
   const [includeCover, setIncludeCover] = useState(ctx.proposal.includeGeneratedCover);
+  const [includeToc, setIncludeToc] = useState(ctx.proposal.includeToc ?? false);
   const [combinedBom, setCombinedBom] = useState<BomPlacement>(ctx.proposal.combinedBom ?? 'none');
   const [showBom, setShowBom] = useState(false);
   const [products, setProducts] = useState<ProductTemplate[]>([]);
@@ -86,10 +87,11 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
   }
 
   // Reset only when the saved layout itself changes (not on other proposal updates such as the project number).
-  const savedLayoutKey = JSON.stringify([ctx.proposal.pages ?? [], ctx.proposal.includeGeneratedCover, ctx.proposal.combinedBom ?? 'none']);
+  const savedLayoutKey = JSON.stringify([ctx.proposal.pages ?? [], ctx.proposal.includeGeneratedCover, ctx.proposal.includeToc ?? false, ctx.proposal.combinedBom ?? 'none']);
   useEffect(() => {
     setLayout(ctx.proposal.pages ?? []);
     setIncludeCover(ctx.proposal.includeGeneratedCover);
+    setIncludeToc(ctx.proposal.includeToc ?? false);
     setCombinedBom(ctx.proposal.combinedBom ?? 'none');
     setDirty(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -259,7 +261,7 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
       const seen = new Set<string>();
       const unique = layout.filter((x) => (seen.has(pageKey(x)) ? false : (seen.add(pageKey(x)), true)));
       if (unique.length < layout.length) toast('ok', `Removed ${layout.length - unique.length} duplicate page(s)`);
-      const r = await api.savePages(proposalId, unique, includeCover, ctx.proposal.lockVersion, { combinedBom, productTemplateId: productId || undefined });
+      const r = await api.savePages(proposalId, unique, includeCover, ctx.proposal.lockVersion, { combinedBom, includeToc, productTemplateId: productId || undefined });
       ctx.setProposal(r.proposal);
       setDirty(false);
     } catch (e) {
@@ -285,14 +287,6 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
         setNotice('This proposal is too large to combine in the browser. Use Compile on the next tab.');
         return;
       }
-      const cover = includeCover
-        ? await makeCoverPage(ctx.answers, {
-            number: ctx.proposal.number,
-            version: ctx.proposal.currentVersion + 1,
-            date: new Date().toISOString().slice(0, 10),
-            companyName: getConfig().companyName,
-          })
-        : undefined;
       let full = layout;
       if (combinedBom !== 'none' && bomRows.length) {
         const doc = await renderTextDoc(bomMarkdown(bomRows, 'Combined bill of materials', bomSections), 'Combined bill of materials');
@@ -300,13 +294,37 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
         const bp = Array.from({ length: doc.pageCount }, (_, i) => ({ src: 'COMBINED-BOM', v: 1, p: i + 1 }));
         full = combinedBom === 'top' ? [...bp, ...layout] : [...layout, ...bp];
       }
-      const out = await mergePages(sources, full, { cover });
-      const off = cover ? 1 : 0;
+      const front = await makeFrontMatter(
+        full,
+        (src) => (src === 'COMBINED-BOM' ? 'Combined bill of materials' : src.startsWith(APPENDIX_PREFIX) ? `Appendix - ${docById.get(src)?.title ?? 'document'}` : tplById.get(src)?.title ?? src),
+        {
+          ...(includeCover
+            ? {
+                cover: {
+                  intake: ctx.answers,
+                  meta: {
+                    number: ctx.proposal.number,
+                    version: ctx.proposal.currentVersion + 1,
+                    date: new Date().toISOString().slice(0, 10),
+                    companyName: getConfig().companyName,
+                    customer: ctx.proposal.clientName,
+                    projectName: ctx.proposal.projectName || String(ctx.answers.projectName ?? ''),
+                    projectNumber: ctx.proposal.projectNumber,
+                  },
+                },
+              }
+            : {}),
+          toc: includeToc,
+        },
+      );
+      const out = await mergePages(sources, full, { cover: front.bytes });
+      const off = front.pageCount;
       setPreview({
         bytes: out.bytes,
         title: 'Combined preview',
         labels: [
-          ...(cover ? [{ from: 1, to: 1, label: 'Generated cover' }] : []),
+          ...(includeCover ? [{ from: 1, to: 1, label: 'Generated cover' }] : []),
+          ...(includeToc && off > (includeCover ? 1 : 0) ? [{ from: includeCover ? 2 : 1, to: off, label: 'Table of contents' }] : []),
           ...groupBlocks(full, off).map((b) => ({
             from: b.from,
             to: b.to,
@@ -493,7 +511,7 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
       <section className="panel pages-panel">
         <div className="toolbar">
           <h3>
-            Proposal pages <span className="muted">({layout.length}{includeCover ? ' + cover' : ''})</span>
+            Proposal pages <span className="muted">({layout.length}{includeCover ? ' + cover' : ''}{includeToc ? ' + contents' : ''})</span>
           </h3>
         </div>
         <div className="row wrap">
@@ -517,6 +535,18 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
               }}
             />
             Generated cover page
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={includeToc}
+              disabled={!ctx.canEdit}
+              onChange={(e) => {
+                setIncludeToc(e.target.checked);
+                setDirty(true);
+              }}
+            />
+            Generated table of contents
           </label>
         </div>
         <div className="row wrap control-strip">

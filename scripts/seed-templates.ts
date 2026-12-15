@@ -12,11 +12,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   countPages,
   defaultRules,
   keys,
+  LIBRARY_CATEGORIES,
   libraryCategory,
   pad,
   parseBomCsv,
@@ -158,37 +159,68 @@ for (const pt of products) {
     log(`skip template ${pt.productTemplateId} (exists)`);
   }
 }
-// Library sections (groups of subsections). Created once; sections are filed into them once (seedGrouped),
-// so moving a subsection in the app is never undone. Old free-text categories are mapped to the fixed list.
-const GROUPS: (Omit<SectionGroup, 'createdAt' | 'createdBy'> & { match: (id: string) => boolean })[] = [
-  { groupId: '00000000-0000-4000-8000-000000000001', name: 'System design description', category: 'Engineering and Design', order: 10, match: (id) => /^SDD-(0\d|1[0-2])-/.test(id) },
-  { groupId: '00000000-0000-4000-8000-000000000002', name: 'Design', category: 'Engineering and Design', order: 20, match: (id) => id === 'SDD-13-MET-STATION' },
-  { groupId: '00000000-0000-4000-8000-000000000003', name: 'Drawings', category: 'Engineering and Design', order: 30, match: (id) => id.startsWith('DWG-') },
+// Sample library tree. Sections are created once; seed subsections are filed once per layout version
+// (seedLayout), and only while they are unfiled or still in a seed section — moves made in the app stand.
+const CATS = (await get<{ categories: string[] }>(keys.libraryCategories()))?.categories ?? [...LIBRARY_CATEGORIES];
+const ED = 'Engineering and Design';
+const gid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const TREE: { id: number; name: string; category: string; parent?: number; order: number; members: string[] }[] = [
+  { id: 4, name: 'Front matter', category: ED, order: 5, members: ['SDD-00-COVER', 'SDD-01-TOC', 'SDD-02-REVLOG', 'SDD-03-ABBREV'] },
+  { id: 2, name: 'Design', category: ED, order: 10, members: [] },
+  { id: 5, name: 'System overview', category: ED, parent: 2, order: 10, members: ['SDD-04-OVERVIEW', 'SDD-05-DEVTYPES', 'SDD-10-DEVICES'] },
+  { id: 6, name: 'MET station', category: ED, parent: 2, order: 20, members: ['SDD-13-MET-STATION', 'SDD-14-REMOTE-ALBEDO'] },
+  { id: 7, name: 'FNE', category: ED, parent: 2, order: 30, members: ['SDD-15-FNE', 'DWG-01-FIELDPANEL'] },
+  { id: 8, name: 'Meter', category: ED, parent: 2, order: 40, members: ['SDD-16-METER'] },
+  { id: 9, name: 'SCADA rack', category: ED, parent: 2, order: 50, members: ['SDD-17-SCADA-RACK', 'DWG-02-RACK'] },
+  { id: 3, name: 'Drawings', category: ED, order: 20, members: ['DWG-00-GENERAL', 'DWG-03-PATCH-OVERVIEW', 'DWG-04-FIBER'] },
+  { id: 10, name: 'Reference', category: ED, order: 30, members: ['SDD-11-REFDOCS', 'SDD-12-APPENDIX'] },
+  { id: 11, name: 'Power plant control', category: 'Control', order: 10, members: ['SDD-06-PPC'] },
+  { id: 12, name: 'SCADA platform', category: 'HMI', order: 10, members: ['SDD-08-IGNITION'] },
+  { id: 13, name: 'Architecture and networks', category: 'Networking', order: 10, members: ['SDD-07-ARCH', 'SDD-09-NETWORKS'] },
 ];
-for (const { match: _m, ...g } of GROUPS) {
+const SEED_IDS = new Set([1, ...TREE.map((t) => t.id)].map(gid));
+for (const t of TREE) {
+  if (!CATS.includes(t.category)) continue;
+  const g: SectionGroup = { groupId: gid(t.id), name: t.name, category: t.category, ...(t.parent ? { parentId: gid(t.parent) } : {}), order: t.order, createdAt: new Date().toISOString(), createdBy: 'seed' };
   try {
     await ddb.send(
       new PutCommand({
         TableName: T,
-        Item: { ...keys.sectionGroup(g.groupId), GSI2PK: 'LIBGROUP', GSI2SK: `${g.category}#${pad(g.order, 6)}#${g.groupId}`, ...g, createdAt: new Date().toISOString(), createdBy: 'seed' },
+        Item: { ...keys.sectionGroup(g.groupId), GSI2PK: 'LIBGROUP', GSI2SK: `${g.category}#${pad(g.order, 6)}#${g.groupId}`, ...g },
         ConditionExpression: 'attribute_not_exists(PK)',
       }),
     );
-    log(`created library section ${g.name}`);
+    log(`created library section ${t.name}`);
   } catch (e) {
     if ((e as { name?: string }).name !== 'ConditionalCheckFailedException') throw e;
   }
 }
+const LAYOUT = 2;
 for (const m of [...manifest, ...generated]) {
-  const t = await get<TemplateMeta & { seedGrouped?: boolean }>(keys.template(m.templateId));
+  const t = await get<TemplateMeta & { seedLayout?: number }>(keys.template(m.templateId));
   if (!t) continue;
-  const g = GROUPS.find((x) => x.match(m.templateId));
-  if (g && !t.seedGrouped && !t.groupId) {
-    await set(keys.template(m.templateId), 'SET groupId = :g, category = :c, seedGrouped = :t', { ':g': g.groupId, ':c': g.category, ':t': true });
-    log(`filed ${m.templateId} under ${g.name}`);
-  } else if (libraryCategory(t.category) !== t.category) {
-    await set(keys.template(m.templateId), 'SET category = :c', { ':c': libraryCategory(t.category) });
+  const home = TREE.find((x) => x.members.includes(m.templateId) && CATS.includes(x.category));
+  if (home && (t.seedLayout ?? 0) < LAYOUT && (!t.groupId || SEED_IDS.has(t.groupId))) {
+    const retitle = m.templateId === 'SDD-13-MET-STATION' && t.title === m.title ? ', title = :n' : '';
+    await set(keys.template(m.templateId), `SET groupId = :g, category = :c, seedLayout = :l${retitle}`, {
+      ':g': gid(home.id),
+      ':c': home.category,
+      ':l': LAYOUT,
+      ...(retitle ? { ':n': 'Full MET station' } : {}),
+    });
+    log(`filed ${m.templateId} under ${home.name}`);
   }
+}
+// Every subsection's category must be one of the library categories (older free-text values are mapped).
+for (const t of (await ddb.send(new QueryCommand({ TableName: T, IndexName: 'GSI2', KeyConditionExpression: 'GSI2PK = :p', ExpressionAttributeValues: { ':p': 'TEMPLATE' } }))).Items ?? []) {
+  const c = libraryCategory(String(t.category ?? ''), CATS);
+  if (c !== t.category) await set(keys.template(String(t.templateId)), 'SET category = :c', { ':c': c });
+}
+// The first sample section (all SDD sections) was split up; remove it once empty.
+const groupsNow = (await ddb.send(new QueryCommand({ TableName: T, IndexName: 'GSI2', KeyConditionExpression: 'GSI2PK = :p', ExpressionAttributeValues: { ':p': 'TEMPLATE' } }))).Items ?? [];
+if (!groupsNow.some((t) => t.groupId === gid(1)) && (await get(keys.sectionGroup(gid(1))))) {
+  await ddb.send(new DeleteCommand({ TableName: T, Key: keys.sectionGroup(gid(1)) }));
+  log('removed empty sample section System design description');
 }
 
 log('Seed complete');

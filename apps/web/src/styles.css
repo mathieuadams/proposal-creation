@@ -320,3 +320,7 @@ code.secret { font-size: 16px; padding: 8px 12px; background: var(--accent-soft)
 .seg button { border: 0; border-radius: 0; padding: 6px 12px; background: #fff; }
 .seg button.on { background: var(--accent); color: #fff; }
 @media (max-width: 900px) { .rule-layout { grid-template-columns: 1fr; } }
+.lib-group-body { padding: 0 14px 14px; }
+.lib-group-body > .lib-group { margin-bottom: 8px; background: #fafbfc; }
+.lib-group-body > .lib-group.depth-2, .lib-group-body > .lib-group.depth-3 { background: #fff; }
+.lib-group-body > .tpl-grid { padding: 4px 0 0; }

@@ -3,7 +3,6 @@ import {
   buildWhen,
   intakeSchema,
   keys,
-  libraryCategory,
   parseInclude,
   type Condition,
   type ConditionOp,
@@ -45,7 +44,7 @@ export function normaliseRules(raw: unknown, fields: Set<string> = new Set(intak
         throw badRequest(`Rule ${id}: ${(e as Error).message}`);
       }
     }
-    const category = r.category ? libraryCategory(String(r.category)) : undefined;
+    const category = r.category ? String(r.category).trim().slice(0, 60) || undefined : undefined;
     return { id, description: String(r.description ?? '').slice(0, 300), ...(category ? { category } : {}), match, conditions, when: buildWhen(conditions, match), include };
   });
 }

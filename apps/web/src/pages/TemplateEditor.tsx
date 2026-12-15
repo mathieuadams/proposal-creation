@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, FilePlus2, Replace, Save, Trash2 } from 'lucide-react';
-import { countPages, LIBRARY_CATEGORIES, libraryCategory, type SectionGroup, type BomLine, type BomSource, type Condition, type DocType, type ProposalTemplate, type TemplateMeta, type TemplateVersion } from '@proposal/shared';
+import { countPages, flatGroups, LIBRARY_CATEGORIES, type SectionGroup, type BomLine, type BomSource, type Condition, type DocType, type ProposalTemplate, type TemplateMeta, type TemplateVersion } from '@proposal/shared';
 import { BomEditor } from '../components/BomEditor';
 import { clearBomCache } from '../bomBundle';
 import { api, templateBytes } from '../api';
@@ -33,8 +33,9 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
   const [meta, setMeta] = useState<TemplateMeta | null>(null);
   const [versions, setVersions] = useState<TemplateVersion[]>([]);
   const [mult, setMult] = useState<{ fields: string[]; unit: string }>({ fields: [], unit: '' });
-  const [form, setForm] = useState({ templateId: (params.get('id') ?? '').toUpperCase(), title: params.get('title') ?? '', category: libraryCategory(params.get('category') ?? undefined) as string, groupId: params.get('group') ?? '', owningTeam: 'Engineering', defaultOrder: '1000', kind: 'section', docType: 'text' as DocType });
+  const [form, setForm] = useState({ templateId: (params.get('id') ?? '').toUpperCase(), title: params.get('title') ?? '', category: params.get('category') || LIBRARY_CATEGORIES[0]!, groupId: params.get('group') ?? '', owningTeam: 'Engineering', defaultOrder: '1000', kind: 'section', docType: 'text' as DocType });
   const [groups, setGroups] = useState<SectionGroup[]>([]);
+  const [categories, setCategories] = useState<string[]>([...LIBRARY_CATEGORIES]);
   const [bom, setBom] = useState<BomLine[]>([]);
   const [bomDirty, setBomDirty] = useState(false);
   const [bomSource, setBomSource] = useState<BomSource | { fileName: string; sheet?: string } | undefined>(undefined);
@@ -66,7 +67,13 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
   }
 
   useEffect(() => {
-    api.groups().then((r) => setGroups(r.items), () => undefined);
+    api.groups().then(
+      (r) => {
+        setGroups(r.items);
+        setCategories(r.categories);
+      },
+      () => undefined,
+    );
     api.proposalTemplates().then((r) => {
       setSets(r.items);
       setLink((l) => ({ ...l, templateSetId: l.templateSetId || r.items[0]?.templateSetId || '' }));
@@ -79,7 +86,7 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
         setForm({
           templateId: r.template.templateId,
           title: r.template.title,
-          category: libraryCategory(r.template.category) as string,
+          category: r.template.category,
           groupId: r.template.groupId ?? '',
           owningTeam: r.template.owningTeam ?? 'Engineering',
           defaultOrder: String(r.template.defaultOrder),
@@ -209,7 +216,7 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
   // Details and BOM quantity settings save automatically (no publish needed).
   const detailsKey = JSON.stringify([form.title, form.category, form.groupId, form.defaultOrder, form.docType, [...mult.fields].sort(), mult.unit.trim()]);
   const savedKey = meta
-    ? JSON.stringify([meta.title, libraryCategory(meta.category), meta.groupId ?? '', String(meta.defaultOrder), meta.docType ?? 'text', [...(meta.bomMultiplierFields ?? [])].sort(), meta.bomUnitName ?? ''])
+    ? JSON.stringify([meta.title, meta.category, meta.groupId ?? '', String(meta.defaultOrder), meta.docType ?? 'text', [...(meta.bomMultiplierFields ?? [])].sort(), meta.bomUnitName ?? ''])
     : '';
   useEffect(() => {
     if (!meta || isNew || !admin || meta.templateId !== form.templateId || detailsKey === savedKey) return;
@@ -377,7 +384,7 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
                   disabled={!admin}
                   onChange={(e) => setForm({ ...form, category: e.target.value, groupId: groups.find((g) => g.groupId === form.groupId)?.category === e.target.value ? form.groupId : '' })}
                 >
-                  {LIBRARY_CATEGORIES.map((c) => (
+                  {[...new Set([...categories, form.category])].map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
@@ -386,13 +393,12 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
                 <label>Section</label>
                 <select value={form.groupId} disabled={!admin} onChange={(e) => setForm({ ...form, groupId: e.target.value })}>
                   <option value="">— not in a section —</option>
-                  {groups
-                    .filter((g) => g.category === form.category)
-                    .map((g) => (
-                      <option key={g.groupId} value={g.groupId}>
-                        {g.name}
-                      </option>
-                    ))}
+                  {flatGroups(groups, form.category).map((x) => (
+                    <option key={x.group.groupId} value={x.group.groupId}>
+                      {'\u00a0\u00a0\u00a0'.repeat(x.depth)}
+                      {x.group.name}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="field">

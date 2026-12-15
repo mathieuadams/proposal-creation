@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronRight, ExternalLink, Plus, Search, X } from 'lucide-react';
 import {
+  descendantIds,
+  flatGroups,
+  groupPath,
   LIBRARY_CATEGORIES,
   libraryCategory,
   ruleCategory,
@@ -33,6 +36,7 @@ export function ProposalTemplatesPage() {
   const [rules, setRules] = useState<SelectionRule[]>([]);
   const [templates, setTemplates] = useState<TemplateMeta[]>([]);
   const [groups, setGroups] = useState<SectionGroup[]>([]);
+  const [categories, setCategories] = useState<string[]>([...LIBRARY_CATEGORIES]);
   const [dirty, setDirty] = useState(false);
   const [cat, setCat] = useState<LibraryCategory | ''>('');
   const [q, setQ] = useState('');
@@ -51,17 +55,20 @@ export function ProposalTemplatesPage() {
   useEffect(() => {
     void load().catch((e: Error) => toast('error', e.message));
     void api.templates().then((r) => setTemplates(r.items));
-    void api.groups().then((r) => setGroups(r.items));
+    void api.groups().then((r) => {
+      setGroups(r.items);
+      setCategories(r.categories);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const byId = useMemo(() => new Map(templates.map((t) => [t.templateId, t])), [templates]);
-  const catOf = (r: SelectionRule) => ruleCategory(r, byId);
+  const catOf = (r: SelectionRule) => ruleCategory(r, byId, categories);
   const counts = useMemo(() => {
     const m = new Map<string, number>();
-    for (const r of rules) m.set(ruleCategory(r, byId), (m.get(ruleCategory(r, byId)) ?? 0) + 1);
+    for (const r of rules) m.set(ruleCategory(r, byId, categories), (m.get(ruleCategory(r, byId, categories)) ?? 0) + 1);
     return m;
-  }, [rules, byId]);
+  }, [rules, byId, categories]);
 
   function setRule(i: number, r: Partial<SelectionRule>) {
     setRules(rules.map((x, j) => (j === i ? { ...x, ...r } : x)));
@@ -97,7 +104,7 @@ export function ProposalTemplatesPage() {
     const used = new Set(rules.map((r) => r.id));
     let n = rules.length + 1;
     while (used.has(`R-${n}`)) n++;
-    const c = cat || 'Engineering and Design';
+    const c = cat || categories[0]!;
     setRules([...rules, { id: `R-${n}`, description: '', category: c, match: 'all', conditions: [], when: true, include: [] }]);
     setOpen(new Set(open).add(rules.length));
     setDirty(true);
@@ -161,7 +168,7 @@ export function ProposalTemplatesPage() {
           <button className={cat === '' ? 'on' : ''} onClick={() => setCat('')}>
             All rules <span className="muted small">{rules.length}</span>
           </button>
-          {LIBRARY_CATEGORIES.map((c) => (
+          {categories.map((c) => (
             <button key={c} className={cat === c ? 'on' : ''} onClick={() => setCat(c)}>
               {c} <span className="muted small">{counts.get(c) ?? 0}</span>
             </button>
@@ -201,6 +208,7 @@ export function ProposalTemplatesPage() {
                   templates={templates}
                   byId={byId}
                   groups={groups}
+                  categories={categories}
                   dirty={dirty}
                   onChange={(x) => setRule(i, x)}
                   onDelete={() => {
@@ -259,6 +267,7 @@ function RuleBody({
   templates,
   byId,
   groups,
+  categories,
   dirty,
   onChange,
   onDelete,
@@ -270,6 +279,7 @@ function RuleBody({
   templates: TemplateMeta[];
   byId: Map<string, TemplateMeta>;
   groups: SectionGroup[];
+  categories: string[];
   dirty: boolean;
   onChange: (r: Partial<SelectionRule>) => void;
   onDelete: () => void;
@@ -283,12 +293,18 @@ function RuleBody({
   const [pickPages, setPickPages] = useState('');
   const [fresh, setFresh] = useState({ id: '', title: '', groupId: '' });
 
-  const catGroups = groups.filter((g) => g.category === pickCat).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
-  const subs = templates.filter(
-    (t) => libraryCategory(t.category) === pickCat && (pickGroup === '' ? true : pickGroup === '-' ? !t.groupId || !groups.some((g) => g.groupId === t.groupId) : t.groupId === pickGroup),
-  );
+  const catGroups = flatGroups(groups, pickCat);
+  const inPick = pickGroup && pickGroup !== '-' ? descendantIds(groups, pickGroup) : null;
+  const subs = templates
+    .filter(
+      (t) =>
+        libraryCategory(t.category, categories) === pickCat &&
+        (pickGroup === '' ? true : pickGroup === '-' ? !t.groupId || !groups.some((g) => g.groupId === t.groupId) : !!t.groupId && inPick!.has(t.groupId)),
+    )
+    .map((t) => ({ t, path: groupPath(groups, t.groupId) }))
+    .sort((a, b) => a.path.localeCompare(b.path) || a.t.title.localeCompare(b.t.title));
   const ids = r.include.map((x) => splitInclude(x).id);
-  const groupName = (t?: TemplateMeta) => groups.find((g) => g.groupId === t?.groupId)?.name;
+  const groupName = (t?: TemplateMeta) => groupPath(groups, t?.groupId);
 
   function add(id: string, pages: string) {
     if (ids.includes(id)) return;
@@ -314,7 +330,7 @@ function RuleBody({
         <input className="rule-id" value={r.id} disabled={!admin} onChange={(e) => onChange({ id: e.target.value })} />
         <input className="grow" placeholder="What this rule is for" value={r.description} disabled={!admin} onChange={(e) => onChange({ description: e.target.value })} />
         <select value={category} disabled={!admin} onChange={(e) => onChange({ category: e.target.value })} title="Category this rule is filed under">
-          {LIBRARY_CATEGORIES.map((c) => (
+          {categories.map((c) => (
             <option key={c}>{c}</option>
           ))}
         </select>
@@ -344,7 +360,7 @@ function RuleBody({
                   <strong>{t?.title ?? id}</strong> <span className="mono xsmall muted">{id}</span>
                 </div>
                 <div className="xsmall muted">
-                  {t ? `${libraryCategory(t.category)}${groupName(t) ? ` › ${groupName(t)}` : ''} · v${t.latestVersion} · ${t.pageCount} p` : 'Not in the library yet'}
+                  {t ? `${libraryCategory(t.category, categories)}${groupName(t) ? ` › ${groupName(t)}` : ''} · v${t.latestVersion} · ${t.pageCount} p` : 'Not in the library yet'}
                 </div>
               </div>
               <input
@@ -401,7 +417,7 @@ function RuleBody({
                     setPickId('');
                   }}
                 >
-                  {LIBRARY_CATEGORIES.map((c) => (
+                  {categories.map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
@@ -416,9 +432,10 @@ function RuleBody({
                   }}
                 >
                   <option value="">All sections</option>
-                  {catGroups.map((g) => (
-                    <option key={g.groupId} value={g.groupId}>
-                      {g.name}
+                  {catGroups.map((x) => (
+                    <option key={x.group.groupId} value={x.group.groupId}>
+                      {'\u00a0\u00a0\u00a0'.repeat(x.depth)}
+                      {x.group.name}
                     </option>
                   ))}
                   <option value="-">Not in a section</option>
@@ -428,9 +445,11 @@ function RuleBody({
                 <label>Subsection</label>
                 <select value={pickId} onChange={(e) => setPickId(e.target.value)}>
                   <option value="">{subs.length ? 'Choose…' : 'Nothing here'}</option>
-                  {subs.map((t) => (
+                  {subs.map(({ t, path }) => (
                     <option key={t.templateId} value={t.templateId} disabled={ids.includes(t.templateId)}>
-                      {t.title} ({t.templateId}){ids.includes(t.templateId) ? ' — added' : ''}
+                      {path ? `${path} › ` : ''}
+                      {t.title}
+                      {ids.includes(t.templateId) ? ' — added' : ''}
                     </option>
                   ))}
                 </select>
@@ -457,15 +476,14 @@ function RuleBody({
                 <label>Put it in</label>
                 <select value={fresh.groupId} onChange={(e) => setFresh({ ...fresh, groupId: e.target.value })}>
                   <option value="">{pickCat} — not in a section</option>
-                  {LIBRARY_CATEGORIES.map((c) => (
+                  {categories.map((c) => (
                     <optgroup key={c} label={c}>
-                      {groups
-                        .filter((g) => g.category === c)
-                        .map((g) => (
-                          <option key={g.groupId} value={g.groupId}>
-                            {g.name}
-                          </option>
-                        ))}
+                      {flatGroups(groups, c).map((x) => (
+                        <option key={x.group.groupId} value={x.group.groupId}>
+                          {'\u00a0\u00a0\u00a0'.repeat(x.depth)}
+                          {x.group.name}
+                        </option>
+                      ))}
                     </optgroup>
                   ))}
                 </select>

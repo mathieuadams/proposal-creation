@@ -209,6 +209,8 @@ export interface Proposal {
   /** The proposal layout, page by page. */
   pages: PageRef[];
   includeGeneratedCover: boolean;
+  /** Generated table of contents after the cover. */
+  includeToc?: boolean;
   createdAt: string;
   updatedAt: string;
   updatedBy: string;
@@ -223,6 +225,7 @@ export interface ProposalVersion {
   templateSetId?: string;
   combinedBom?: BomPlacement;
   includeGeneratedCover: boolean;
+  includeToc?: boolean;
   compiledKey?: string;
   pageCount?: number;
   /** Page ranges (1-based, inclusive) of each section in the compiled PDF. */

@@ -92,7 +92,7 @@ export const api = {
   saveSchema: (fields: IntakeSchema['fields'], expectedVersion: number) => call<IntakeSchema>('PUT', '/intake/schema', { fields, expectedVersion }),
   setProposalTemplate: (id: string, templateSetId: string, lock: number) =>
     call<{ proposal: Proposal }>('PUT', `/proposals/${id}/proposal-template`, { templateSetId }, lock),
-  savePages: (id: string, pages: PageRef[], includeGeneratedCover: boolean, lock: number, extra: { combinedBom?: BomPlacement; productTemplateId?: string } = {}) =>
+  savePages: (id: string, pages: PageRef[], includeGeneratedCover: boolean, lock: number, extra: { combinedBom?: BomPlacement; includeToc?: boolean; productTemplateId?: string } = {}) =>
     call<{ proposal: Proposal }>('PUT', `/proposals/${id}/pages`, { pages, includeGeneratedCover, ...extra }, lock),
   products: () => call<{ items: ProductTemplate[] }>('GET', '/product-templates'),
   product: (id: string) => call<{ template: ProductTemplate }>('GET', `/product-templates/${id}`),
@@ -148,9 +148,11 @@ export const api = {
     },
   ) => call<{ template: TemplateMeta; linkedRule?: SelectionRule }>('POST', '/templates', body),
   updateTemplate: (id: string, body: Partial<Omit<TemplateMeta, 'groupId'>> & { groupId?: string | null }) => call<{ template: TemplateMeta }>('PATCH', `/templates/${id}`, body),
-  groups: () => call<{ items: SectionGroup[] }>('GET', '/library/groups'),
-  createGroup: (body: { name: string; category: string }) => call<{ group: SectionGroup }>('POST', '/library/groups', body),
-  updateGroup: (id: string, body: Partial<Pick<SectionGroup, 'name' | 'category' | 'order'>>) => call<{ group: SectionGroup }>('PUT', `/library/groups/${id}`, body),
+  groups: () => call<{ items: SectionGroup[]; categories: string[] }>('GET', '/library/groups'),
+  createGroup: (body: { name: string; category: string; parentId?: string }) => call<{ group: SectionGroup }>('POST', '/library/groups', body),
+  updateGroup: (id: string, body: Partial<Pick<SectionGroup, 'name' | 'category' | 'order'>> & { parentId?: string | null }) =>
+    call<{ group: SectionGroup }>('PUT', `/library/groups/${id}`, body),
+  saveCategories: (categories: string[], renames: { from: string; to: string }[] = []) => call<{ categories: string[] }>('PUT', '/library/categories', { categories, renames }),
   deleteGroup: (id: string) => call<{ ok: true }>('DELETE', `/library/groups/${id}`),
   users: () => call<{ items: AppUser[] }>('GET', '/users'),
   createUser: (body: { email: string; name?: string; role: Role; sendEmail?: boolean }) => call<{ user: AppUser; temporaryPassword: string }>('POST', '/users', body),
