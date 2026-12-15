@@ -33,7 +33,7 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
   const [meta, setMeta] = useState<TemplateMeta | null>(null);
   const [versions, setVersions] = useState<TemplateVersion[]>([]);
   const [mult, setMult] = useState<{ fields: string[]; unit: string }>({ fields: [], unit: '' });
-  const [form, setForm] = useState({ templateId: (params.get('id') ?? '').toUpperCase(), title: params.get('title') ?? '', category: libraryCategory(params.get('category') ?? undefined), groupId: params.get('group') ?? '', owningTeam: 'Engineering', defaultOrder: '1000', kind: 'section', docType: 'text' as DocType });
+  const [form, setForm] = useState({ templateId: (params.get('id') ?? '').toUpperCase(), title: params.get('title') ?? '', category: libraryCategory(params.get('category') ?? undefined) as string, groupId: params.get('group') ?? '', owningTeam: 'Engineering', defaultOrder: '1000', kind: 'section', docType: 'text' as DocType });
   const [groups, setGroups] = useState<SectionGroup[]>([]);
   const [bom, setBom] = useState<BomLine[]>([]);
   const [bomDirty, setBomDirty] = useState(false);
@@ -79,7 +79,7 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
         setForm({
           templateId: r.template.templateId,
           title: r.template.title,
-          category: libraryCategory(r.template.category),
+          category: libraryCategory(r.template.category) as string,
           groupId: r.template.groupId ?? '',
           owningTeam: r.template.owningTeam ?? 'Engineering',
           defaultOrder: String(r.template.defaultOrder),
