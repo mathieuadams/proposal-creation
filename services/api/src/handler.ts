@@ -45,6 +45,7 @@ const routes: [string, RegExp, Handler][] = [
   ['PUT', re(`/proposals/${UUID}/appendix/${DOC}`), (e, u, [id, d]) => A.update(id!, d!, e, u)],
   ['GET', re(`/proposals/${UUID}/appendix/${DOC}/versions/${NUM}/url`), (_e, _u, [id, d, v]) => A.versionUrl(id!, d!, Number(v))],
   ['PUT', re(`/proposals/${UUID}/status`), (e, u, [id]) => P.setStatus(id!, e, u)],
+  ['PUT', re(`/proposals/${UUID}/project-number`), (e, u, [id]) => P.setProjectNumber(id!, e, u)],
   ['POST', re(`/proposals/${UUID}/compile`), (e, u, [id]) => P.compile(id!, e, u)],
   ['GET', re(`/proposals/${UUID}/versions`), (_e, _u, [id]) => P.listVersions(id!)],
   ['GET', re(`/proposals/${UUID}/audit`), (_e, _u, [id]) => P.listAudit(id!)],

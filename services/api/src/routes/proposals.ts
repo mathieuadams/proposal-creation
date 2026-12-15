@@ -318,6 +318,22 @@ export async function setTemplateSet(id: string, event: Event, user: User): Prom
   return json(200, { proposal: await getProposal(id) });
 }
 
+export async function setProjectNumber(id: string, event: Event, user: User): Promise<Result> {
+  requireRole(user, 'Editor');
+  const expected = ifMatch(event);
+  const { projectNumber } = parseBody<{ projectNumber?: string }>(event);
+  const value = String(projectNumber ?? '').trim().slice(0, 60);
+  await getProposal(id);
+  try {
+    await ddb.send(new TransactWriteCommand({ TransactItems: [bumpMeta(id, expected, user, { projectNumber: value })] }));
+  } catch (e) {
+    if (isConditionFailure(e)) await staleConflict(id);
+    throw e;
+  }
+  await audit(id, user, 'project-number', { projectNumber: value });
+  return json(200, { proposal: await getProposal(id) });
+}
+
 export async function setStatus(id: string, event: Event, user: User): Promise<Result> {
   requireRole(user, 'Editor');
   const expected = ifMatch(event);

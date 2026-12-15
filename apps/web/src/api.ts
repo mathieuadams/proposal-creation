@@ -122,6 +122,8 @@ export const api = {
         intakeErrors: { key: string; message: string }[];
       }
     >('POST', `/proposals/${id}/selection`),
+  setProjectNumber: (id: string, projectNumber: string, lock: number) =>
+    call<{ proposal: Proposal }>('PUT', `/proposals/${id}/project-number`, { projectNumber }, lock),
   setStatus: (id: string, status: ProposalStatus, lock: number) => call<{ proposal: Proposal }>('PUT', `/proposals/${id}/status`, { status }, lock),
   compile: (id: string, lock: number) => call<{ jobId: string; version: number; proposal: Proposal }>('POST', `/proposals/${id}/compile`, {}, lock),
   job: (jobId: string) => call<CompileJob & { url?: string }>('GET', `/jobs/${jobId}`),

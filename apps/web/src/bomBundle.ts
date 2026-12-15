@@ -43,6 +43,14 @@ const sheetName = (s: string, used: Set<string>) => {
   return n;
 };
 
+const safe = (s: string) => s.replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim();
+/** BOM file naming convention: "BOM - <project name> - <project number>.xlsx". */
+export function bomFileName(p: { name: string; projectName?: string; projectNumber?: string }, suffix = ''): string {
+  return `BOM - ${safe(p.projectName || p.name)} - ${safe(p.projectNumber ?? '')}${suffix}.xlsx`;
+}
+export const bomHeading = (p: { name: string; projectName?: string; projectNumber?: string }, suffix = '') =>
+  `BOM - ${p.projectName || p.name} - ${p.projectNumber ?? ''}${suffix}`;
+
 /** Excel workbook: a Roll-up tab (counts + totals, one column per section) and one detailed tab per section. */
 export function downloadBomWorkbook(fileName: string, heading: string, sections: BomSection[], rows: CombinedBomRow[] = aggregateBom(sections)) {
   const wb = utils.book_new();
