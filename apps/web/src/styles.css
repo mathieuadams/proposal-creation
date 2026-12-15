@@ -278,3 +278,5 @@ tr.shared-part td { background: #f5f3ff; }
 .choice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .choice { flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px; }
 .choice.on { border-color: var(--accent); background: var(--accent-soft); }
+a.link-badge { text-decoration: none; cursor: pointer; margin-right: 6px; }
+a.link-badge:hover { filter: brightness(.95); text-decoration: underline; }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { parseInclude, type ProposalTemplate, type SelectionRule, type TemplateMeta } from '@proposal/shared';
 import { api } from '../api';
 import { useSession } from '../App';
@@ -189,10 +190,20 @@ export function ProposalTemplatesPage() {
                           </span>
                         );
                       }
-                      return known.has(id) ? null : (
-                        <span key={inc} className="badge warn">
-                          {id} not in library
-                        </span>
+                      return known.has(id) ? (
+                        <Link key={inc} className="badge link-badge" to={`/sections/${id}`} title="Open this section" onClick={(e) => dirty && !confirm('Leave without saving your rule changes?') && e.preventDefault()}>
+                          {id} ↗
+                        </Link>
+                      ) : (
+                        <Link
+                          key={inc}
+                          className="badge warn link-badge"
+                          to={`/sections/new?id=${encodeURIComponent(id)}&title=${encodeURIComponent(r.description || id)}&returnTo=/rules`}
+                          title="Create this section now"
+                          onClick={(e) => dirty && !confirm('Leave without saving your rule changes?') && e.preventDefault()}
+                        >
+                          {id} not in library — create it
+                        </Link>
                       );
                     })}
                   </div>
