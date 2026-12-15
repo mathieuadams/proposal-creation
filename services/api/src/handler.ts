@@ -73,6 +73,7 @@ const routes: [string, RegExp, Handler][] = [
 
   ['GET', /^\/library\/groups$/, () => L.list()],
   ['POST', /^\/library\/groups$/, (e, u) => L.create(e, u)],
+  ['PUT', /^\/library\/categories$/, (e, u) => L.saveCategories(e, u)],
   ['PUT', re(`/library/groups/${UUID}`), (e, u, [id]) => L.update(id!, e, u)],
   ['DELETE', re(`/library/groups/${UUID}`), (_e, u, [id]) => L.remove(id!, u)],
 

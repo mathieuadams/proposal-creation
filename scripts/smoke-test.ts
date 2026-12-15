@@ -84,7 +84,7 @@ const appx = await call<{ doc: { docId: string; version: number; pageCount: numb
 });
 const layout = [...sel.pages, { src: `APPX:${appx.doc.docId}`, v: appx.doc.version, p: 1, r: 'manual' }];
 
-const saved = await call<P>('PUT', `/proposals/${id}/pages`, { pages: layout, includeGeneratedCover: false, combinedBom: 'appendix' }, { 'if-match': String(created.proposal.lockVersion) });
+const saved = await call<P>('PUT', `/proposals/${id}/pages`, { pages: layout, includeGeneratedCover: false, includeToc: false, combinedBom: 'appendix' }, { 'if-match': String(created.proposal.lockVersion) });
 
 // Stale write must be rejected.
 const stale = await fetch(`${apiBase}/proposals/${id}/pages`, {

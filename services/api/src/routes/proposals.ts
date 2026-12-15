@@ -106,7 +106,8 @@ export async function createProposal(event: Event, user: User): Promise<Result> 
     ...(product ? { productTemplateId: product.productTemplateId, combinedBom: product.combinedBom ?? 'appendix' } : { combinedBom: 'appendix' as const }),
     sections: [],
     pages: product ? await productPages(product) : [],
-    includeGeneratedCover: false,
+    includeGeneratedCover: true,
+    includeToc: true,
     createdAt: ts,
     updatedAt: ts,
     updatedBy: user.name,
@@ -277,7 +278,7 @@ async function checkPages(proposalId: string, raw: unknown): Promise<PageRef[]> 
 export async function savePages(id: string, event: Event, user: User): Promise<Result> {
   requireRole(user, 'Editor');
   const expected = ifMatch(event);
-  const body = parseBody<{ pages?: unknown; includeGeneratedCover?: boolean; combinedBom?: string; productTemplateId?: string }>(event);
+  const body = parseBody<{ pages?: unknown; includeGeneratedCover?: boolean; includeToc?: boolean; combinedBom?: string; productTemplateId?: string }>(event);
   const combinedBom = body.combinedBom === 'top' || body.combinedBom === 'none' || body.combinedBom === 'appendix' ? body.combinedBom : undefined;
   await getProposal(id);
   const pages = await checkPages(id, body.pages);
@@ -288,6 +289,7 @@ export async function savePages(id: string, event: Event, user: User): Promise<R
           bumpMeta(id, expected, user, {
             pages,
             includeGeneratedCover: Boolean(body.includeGeneratedCover),
+            ...(body.includeToc !== undefined ? { includeToc: Boolean(body.includeToc) } : {}),
             ...(combinedBom ? { combinedBom } : {}),
             ...(body.productTemplateId ? { productTemplateId: String(body.productTemplateId).slice(0, 60) } : {}),
           }),
@@ -375,6 +377,7 @@ export async function compile(id: string, event: Event, user: User): Promise<Res
     templateSetId: proposal.templateSetId,
     combinedBom: proposal.combinedBom ?? 'none',
     includeGeneratedCover: proposal.includeGeneratedCover,
+    includeToc: proposal.includeToc ?? false,
     createdBy: user.name,
     createdAt: ts,
   };

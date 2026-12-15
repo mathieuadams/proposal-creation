@@ -13,7 +13,7 @@ import {
   expandToPages,
   groupBlocks,
   keys,
-  makeCoverPage,
+  makeFrontMatter,
   mergePages,
   s3Keys,
   type PageRef,
@@ -104,16 +104,6 @@ export async function compileVersion(msg: Message): Promise<void> {
       sources.set(k, await bytes(key));
     }),
   );
-  let cover: Uint8Array | undefined;
-  if (ver.includeGeneratedCover) {
-    const p = await get<Proposal>(keys.proposal(msg.proposalId));
-    cover = await makeCoverPage(ver.intakeSnapshot, {
-      number: p?.number ?? '',
-      version: msg.version,
-      date: new Date().toISOString().slice(0, 10),
-      companyName: process.env.COMPANY_NAME || undefined,
-    });
-  }
   // Combined bill of materials across engineering sections, in layout order.
   const placement = ver.combinedBom ?? 'none';
   const BOM_SRC = 'COMBINED-BOM';
@@ -132,10 +122,40 @@ export async function compileVersion(msg: Message): Promise<void> {
     const bomPages = Array.from({ length: doc.pageCount }, (_, i) => ({ src: BOM_SRC, v: 1, p: i + 1 }));
     layout = placement === 'top' ? [...bomPages, ...pages] : [...pages, ...bomPages];
   }
+  // Generated cover and table of contents (page numbers count the front matter itself).
+  const p = await get<Proposal>(keys.proposal(msg.proposalId));
+  const titles = new Map<string, string>([[BOM_SRC, 'Combined bill of materials']]);
+  for (const src of new Set(layout.map((x) => x.src))) {
+    if (titles.has(src)) continue;
+    if (src.startsWith(APPENDIX_PREFIX)) {
+      const d = await get<{ title?: string }>(keys.appendix(msg.proposalId, src.slice(APPENDIX_PREFIX.length)));
+      titles.set(src, `Appendix - ${d?.title ?? 'document'}`);
+    } else titles.set(src, (await get<TemplateMeta>(keys.template(src)))?.title ?? src);
+  }
+  const front = await makeFrontMatter(layout, (src) => titles.get(src) ?? src, {
+    ...(ver.includeGeneratedCover
+      ? {
+          cover: {
+            intake: ver.intakeSnapshot,
+            meta: {
+              number: p?.number ?? '',
+              version: msg.version,
+              date: new Date().toISOString().slice(0, 10),
+              companyName: process.env.COMPANY_NAME || undefined,
+              customer: p?.clientName,
+              projectName: p?.projectName || String(ver.intakeSnapshot.projectName ?? ''),
+              projectNumber: p?.projectNumber,
+            },
+          },
+        }
+      : {}),
+    toc: Boolean(ver.includeToc),
+  });
+  const cover = front.bytes;
   const out = await mergePages(sources, layout, { cover, title: String(ver.intakeSnapshot.projectName ?? 'Proposal') });
-  const offset = cover ? 1 : 0;
+  const offset = front.pageCount;
   const sectionPages = [
-    ...(cover ? [{ templateId: 'GENERATED-COVER', from: 1, to: 1 }] : []),
+    ...(cover ? [{ templateId: 'GENERATED-FRONT', from: 1, to: offset }] : []),
     ...groupBlocks(layout, offset).map((b) => ({ templateId: b.src, from: b.from, to: b.to })),
   ];
 

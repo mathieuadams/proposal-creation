@@ -276,3 +276,23 @@ describe('library categories', () => {
     expect(ruleCategory({ include: ['MISSING'] }, tpl)).toBe('Engineering and Design');
   });
 });
+
+describe('library tree and front matter', () => {
+  it('nests sections', async () => {
+    const { flatGroups, groupPath, descendantIds } = await import('../src/library');
+    const g = (groupId: string, name: string, parentId?: string, order = 10) => ({ groupId, name, category: 'C', order, createdAt: '', createdBy: '', ...(parentId ? { parentId } : {}) });
+    const groups = [g('d', 'Design'), g('m', 'MET station', 'd', 10), g('f', 'FNE', 'd', 20), g('r', 'Remote', 'm')];
+    expect(flatGroups(groups, 'C').map((x) => `${x.depth}:${x.group.name}`)).toEqual(['0:Design', '1:MET station', '2:Remote', '1:FNE']);
+    expect(groupPath(groups, 'r')).toBe('Design › MET station › Remote');
+    expect([...descendantIds(groups, 'd')].sort()).toEqual(['d', 'f', 'm', 'r']);
+  });
+  it('numbers the table of contents after cover and contents pages', async () => {
+    const { makeFrontMatter, tocPageCount } = await import('../src/pdf');
+    expect(tocPageCount(30)).toBe(1);
+    expect(tocPageCount(31)).toBe(2);
+    const layout = [{ src: 'A', v: 1, p: 1 }, { src: 'A', v: 1, p: 2 }, { src: 'B', v: 1, p: 1 }];
+    const r = await makeFrontMatter(layout, (s) => s, { cover: { intake: { projectName: 'X' }, meta: { number: 'P-1', version: 1, date: '2026-01-01' } }, toc: true });
+    expect(r.pageCount).toBe(2);
+    expect(r.entries.map((e) => e.page)).toEqual([3, 5]);
+  });
+});
