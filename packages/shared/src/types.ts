@@ -198,6 +198,8 @@ export interface Proposal {
   clientName?: string;
   projectId?: string;
   projectName?: string;
+  /** Project number typed in by the user; used to name BOM files. */
+  projectNumber?: string;
   /** @deprecated superseded by `pages`; kept for proposals created before page layouts. */
   sections: SectionRef[];
   /** The proposal layout, page by page. */

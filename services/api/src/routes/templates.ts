@@ -216,8 +216,12 @@ export async function update(id: string, event: Event, user: User): Promise<Resu
   const b = parseBody<{ status?: string; title?: string; defaultOrder?: number; category?: string; docType?: string; bomMultiplierFields?: string[]; bomUnitName?: string }>(event);
   const meta = await getItem<TemplateMeta>(keys.template(id));
   if (!meta) throw notFound('Template');
+  // Unticking every quantity field or clearing the unit name must clear them.
+  const kept: TemplateMeta = { ...meta };
+  if (b.bomMultiplierFields !== undefined) delete kept.bomMultiplierFields;
+  if (b.bomUnitName !== undefined) delete kept.bomUnitName;
   const next: TemplateMeta = {
-    ...meta,
+    ...kept,
     ...(b.status === 'active' || b.status === 'retired' ? { status: b.status } : {}),
     ...(typeof b.title === 'string' && b.title.trim() ? { title: b.title.trim().slice(0, 200) } : {}),
     ...(typeof b.category === 'string' && b.category.trim() ? { category: b.category.trim().slice(0, 60) } : {}),

@@ -20,7 +20,7 @@ import { api, sourceBytes } from '../api';
 import { getConfig } from '../config';
 import { Modal, useToast } from '../ui';
 import { downloadText } from '../components/BomEditor';
-import { bomSectionsFor, downloadBomWorkbook } from '../bomBundle';
+import { bomFileName, bomHeading, bomSectionsFor, clearBomCache, downloadBomWorkbook } from '../bomBundle';
 import { ChevronDown, ChevronUp, GripVertical } from 'lucide-react';
 import { PdfViewer, type PageLabel, type PdfViewerHandle } from '../components/PdfViewer';
 import { Thumb } from '../components/Thumb';
@@ -55,17 +55,45 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
   const loadDocs = useCallback(() => api.appendix(proposalId).then((r) => setDocs(r.items), ctx.handleError), [proposalId, ctx.handleError]);
 
   useEffect(() => {
+    clearBomCache(); // pick up the latest BOM quantity settings of each section
     api.templates().then((r) => setTemplates(r.items), ctx.handleError);
     api.products().then((r) => setProducts(r.items), () => undefined);
     void loadDocs();
   }, [ctx.handleError, loadDocs]);
 
+  const [projectNumber, setProjectNumber] = useState(ctx.proposal.projectNumber ?? '');
+  const projectInput = useRef<HTMLInputElement>(null);
+  useEffect(() => setProjectNumber(ctx.proposal.projectNumber ?? ''), [ctx.proposal.projectNumber]);
+  async function saveProjectNumber() {
+    const v = projectNumber.trim();
+    if (v === (ctx.proposal.projectNumber ?? '')) return;
+    try {
+      const r = await api.setProjectNumber(proposalId, v, ctx.proposal.lockVersion);
+      ctx.setProposal(r.proposal);
+    } catch (e) {
+      ctx.handleError(e);
+    }
+  }
+  function excel() {
+    const pn = projectNumber.trim();
+    if (!pn) {
+      toast('error', 'Enter the project number first — it names the BOM file');
+      projectInput.current?.focus();
+      return;
+    }
+    const p = { ...ctx.proposal, projectNumber: pn };
+    downloadBomWorkbook(bomFileName(p), bomHeading(p), bomSections, bomRows);
+  }
+
+  // Reset only when the saved layout itself changes (not on other proposal updates such as the project number).
+  const savedLayoutKey = JSON.stringify([ctx.proposal.pages ?? [], ctx.proposal.includeGeneratedCover, ctx.proposal.combinedBom ?? 'none']);
   useEffect(() => {
     setLayout(ctx.proposal.pages ?? []);
     setIncludeCover(ctx.proposal.includeGeneratedCover);
     setCombinedBom(ctx.proposal.combinedBom ?? 'none');
     setDirty(false);
-  }, [ctx.proposal.pages, ctx.proposal.includeGeneratedCover, ctx.proposal.combinedBom]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedLayoutKey]);
 
   const tplById = useMemo(() => new Map(templates.map((t) => [t.templateId, t])), [templates]);
   const docById = useMemo(() => new Map(docs.map((d) => [`${APPENDIX_PREFIX}${d.docId}`, d])), [docs]);
@@ -518,13 +546,26 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
               <option value="appendix">In the appendix</option>
             </select>
           </label>
+          <label className="small">
+            Project #{' '}
+            <input
+              ref={projectInput}
+              style={{ width: 130 }}
+              placeholder="e.g. 24-0137"
+              value={projectNumber}
+              disabled={!ctx.canEdit}
+              onChange={(e) => setProjectNumber(e.target.value)}
+              onBlur={() => void saveProjectNumber()}
+              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+            />
+          </label>
           <button className="small" disabled={!bomRows.length} onClick={() => setShowBom(true)}>
             View BOM ({bomRows.length} parts)
           </button>
           <button
             className="small"
             disabled={!bomRows.length}
-            onClick={() => downloadBomWorkbook(`${ctx.proposal.number} BOM.xlsx`, `${ctx.proposal.number} ${ctx.proposal.name} — bill of materials`, bomSections, bomRows)}
+            onClick={() => excel()}
           >
             Excel
           </button>
@@ -737,7 +778,7 @@ export function AssemblyBoard({ ctx }: { ctx: ProposalCtx }) {
           </div>
           <div className="row end">
             <button onClick={() => downloadText(`${ctx.proposal.number} combined BOM.csv`, bomCsv(bomRows))}>Download CSV</button>
-            <button onClick={() => downloadBomWorkbook(`${ctx.proposal.number} BOM.xlsx`, `${ctx.proposal.number} ${ctx.proposal.name} — bill of materials`, bomSections, bomRows)}>
+            <button onClick={() => excel()}>
               Download Excel (roll-up + sections)
             </button>
             <button className="primary" onClick={() => setShowBom(false)}>

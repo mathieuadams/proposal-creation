@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { layoutDiff, type ProposalVersion, type TemplateMeta } from '@proposal/shared';
-import { bomSectionsFor, downloadBomWorkbook } from '../bomBundle';
+import { bomFileName, bomHeading, bomSectionsFor, downloadBomWorkbook } from '../bomBundle';
 import { api } from '../api';
 import type { ProposalCtx } from './ProposalPage';
 
@@ -25,7 +25,8 @@ export function VersionsPanel({ ctx }: { ctx: ProposalCtx }) {
     try {
       const sections = await bomSectionsFor(v.pages ?? [], v.intakeSnapshot, library);
       if (!sections.length) throw new Error('This version has no engineering sections with a bill of materials');
-      downloadBomWorkbook(`${ctx.proposal.number} v${v.version} BOM.xlsx`, `${ctx.proposal.number} ${ctx.proposal.name} v${v.version} — bill of materials`, sections);
+      if (!ctx.proposal.projectNumber) throw new Error('Enter the project number on the Pages tab first — it names the BOM file');
+      downloadBomWorkbook(bomFileName(ctx.proposal, ` v${v.version}`), bomHeading(ctx.proposal, ` v${v.version}`), sections);
     } catch (e) {
       ctx.handleError(e);
     }

@@ -43,6 +43,7 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
   const [selected, setSelected] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [detailsState, setDetailsState] = useState<'' | 'saving' | 'saved'>('');
   const [picker, setPicker] = useState<{ upload: Upload; mode: 'insert' | 'replace'; chosen: Set<number> } | null>(null);
   const [sets, setSets] = useState<ProposalTemplate[]>([]);
   const [linkOn, setLinkOn] = useState(false);
@@ -201,17 +202,34 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
     }
   }
 
-  async function saveDetails() {
-    if (!meta) return;
-    try {
-      const r = await api.updateTemplate(meta.templateId, { title: form.title, category: form.category, defaultOrder: Number(form.defaultOrder), docType: form.docType, bomMultiplierFields: mult.fields, bomUnitName: mult.unit });
-      clearBomCache(meta.templateId);
-      setMeta(r.template);
-      toast('ok', 'Details saved');
-    } catch (e) {
-      toast('error', (e as Error).message);
-    }
-  }
+  // Details and BOM quantity settings save automatically (no publish needed).
+  const detailsKey = JSON.stringify([form.title, form.category, form.defaultOrder, form.docType, [...mult.fields].sort(), mult.unit.trim()]);
+  const savedKey = meta
+    ? JSON.stringify([meta.title, meta.category, String(meta.defaultOrder), meta.docType ?? 'text', [...(meta.bomMultiplierFields ?? [])].sort(), meta.bomUnitName ?? ''])
+    : '';
+  useEffect(() => {
+    if (!meta || isNew || !admin || meta.templateId !== form.templateId || detailsKey === savedKey) return;
+    if (!form.title.trim() || !Number.isFinite(Number(form.defaultOrder))) return;
+    const t = setTimeout(() => {
+      setDetailsState('saving');
+      api
+        .updateTemplate(meta.templateId, { title: form.title, category: form.category, defaultOrder: Number(form.defaultOrder), docType: form.docType, bomMultiplierFields: mult.fields, bomUnitName: mult.unit })
+        .then(
+          (r) => {
+            clearBomCache(meta.templateId);
+            setMeta(r.template);
+            setDetailsState('saved');
+          },
+          (e: Error) => {
+            setDetailsState('');
+            toast('error', e.message);
+          },
+        );
+    }, 700);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailsKey, savedKey]);
+  const savedNote = detailsState === 'saving' ? 'Saving…' : detailsState === 'saved' ? 'Saved automatically' : 'Changes save automatically';
 
   async function toggleRetired() {
     if (!meta) return;
@@ -366,11 +384,7 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
                 <input value={form.owningTeam} disabled={!admin || !isNew} onChange={(e) => setForm({ ...form, owningTeam: e.target.value })} />
               </div>
             </div>
-            {admin && !isNew && (
-              <button className="small" onClick={() => void saveDetails()}>
-                Save details only
-              </button>
-            )}
+            {admin && !isNew && <p className="muted xsmall">{savedNote}</p>}
           </div>
 
           {admin && (
@@ -431,11 +445,7 @@ export function TemplateEditor({ sectionId, onDone }: { sectionId?: string | nul
                 <label>Name of one unit (e.g. FNE, MET station)</label>
                 <input value={mult.unit} disabled={!admin} onChange={(e) => setMult({ ...mult, unit: e.target.value })} />
               </div>
-              {admin && !isNew && (
-                <button className="small" onClick={() => void saveDetails()}>
-                  Save quantity settings
-                </button>
-              )}
+              {admin && !isNew && <p className="muted xsmall">{savedNote}</p>}
             </div>
           )}
 
