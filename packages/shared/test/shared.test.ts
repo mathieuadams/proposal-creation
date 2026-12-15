@@ -163,7 +163,7 @@ describe('template upgrades', () => {
   });
 });
 
-import { aggregateBom, bomMarkdown, bomUnits, parseBomCsv } from '../src/bom';
+import { aggregateBom, bomMarkdown, bomUnits, parseBomCsv, parseBomRows } from '../src/bom';
 
 describe('bill of materials', () => {
   it('multiplies per-unit BOMs by intake counts and sums shared parts', async () => {
@@ -194,5 +194,27 @@ describe('bill of materials', () => {
     const r = parseBomCsv('MPN;Mfr;Quantity\nX1;Acme;3\nX2;Acme;lots');
     expect(r.lines).toEqual([{ partNumber: 'X1', manufacturer: 'Acme', description: '', qty: 3 }]);
     expect(r.errors).toHaveLength(1);
+  });
+});
+
+describe('BOM from spreadsheet rows', () => {
+  it('finds the header under title rows and keeps numeric cells', () => {
+    const rows = [
+      ['MET station BOM', null],
+      ['Rev B', ''],
+      [],
+      ['Item', 'Mfr', 'Part No.', 'Description', 'Quantity', 'UOM'],
+      [1, 'Campbell Scientific', 'CR1000XE', 'Datalogger', 1, 'ea'],
+      [2, 'Kipp & Zonen', 'SMP10-A', 'Pyranometer', 3, 'ea'],
+      [3, 'Acme', 'X-1', 'Bad', 'tbd', 'ea'],
+      [null, null, null, 'notes row', null, null],
+    ];
+    const r = parseBomRows(rows);
+    expect(r.headerRow).toBe(4);
+    expect(r.lines.map((l) => [l.partNumber, l.manufacturer, l.qty])).toEqual([
+      ['CR1000XE', 'Campbell Scientific', 1],
+      ['SMP10-A', 'Kipp & Zonen', 3],
+    ]);
+    expect(r.errors).toEqual(['Row 7: quantity "tbd" for X-1 is not a number']);
   });
 });

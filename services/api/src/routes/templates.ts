@@ -170,8 +170,17 @@ export async function register(event: Event, user: User): Promise<Result> {
     pageCount,
   };
   // A new version keeps the previous version's bill of materials until someone changes it.
-  const prevBom = existing ? (await getItem<TemplateVersion>(keys.templateVersion(templateId, existing.latestVersion)))?.bom : undefined;
-  const tv: TemplateVersion = { templateId, version, s3Key, pageCount, sha256, uploadedBy: user.name, createdAt: ts, ...(prevBom ? { bom: prevBom } : {}) };
+  const prev = existing ? await getItem<TemplateVersion>(keys.templateVersion(templateId, existing.latestVersion)) : undefined;
+  const tv: TemplateVersion = {
+    templateId,
+    version,
+    s3Key,
+    pageCount,
+    sha256,
+    uploadedBy: user.name,
+    createdAt: ts,
+    ...(prev?.bom ? { bom: prev.bom, ...(prev.bomSource ? { bomSource: prev.bomSource } : {}) } : {}),
+  };
   try {
     await ddb.send(
       new TransactWriteCommand({
@@ -270,7 +279,10 @@ export async function setBom(id: string, event: Event, user: User): Promise<Resu
   requireRole(user, 'Admin');
   const meta = await getItem<TemplateMeta>(keys.template(id));
   if (!meta) throw notFound('Template');
-  const b = parseBody<{ lines?: unknown; version?: number }>(event);
+  const b = parseBody<{ lines?: unknown; version?: number; source?: { fileName?: string; sheet?: string; rows?: number } }>(event);
+  // BOMs come from an imported spreadsheet, never typed in: the source file is required.
+  const fileName = String(b.source?.fileName ?? '').trim().slice(0, 200);
+  if (!fileName) throw badRequest('Import the BOM from an Excel or CSV file (source.fileName is required)');
   const version = b.version ? Number(b.version) : meta.latestVersion;
   await getTemplateVersion(id, version);
   let lines;
@@ -283,8 +295,13 @@ export async function setBom(id: string, event: Event, user: User): Promise<Resu
     new UpdateCommand({
       TableName: env.table,
       Key: keys.templateVersion(id, version),
-      UpdateExpression: 'SET bom = :b, bomUpdatedBy = :u, bomUpdatedAt = :t',
-      ExpressionAttributeValues: { ':b': lines, ':u': user.name, ':t': nowIso() },
+      UpdateExpression: 'SET bom = :b, bomSource = :s, bomUpdatedBy = :u, bomUpdatedAt = :t',
+      ExpressionAttributeValues: {
+        ':b': lines,
+        ':s': { fileName, ...(b.source?.sheet ? { sheet: String(b.source.sheet).slice(0, 100) } : {}), rows: lines.length, importedBy: user.name, importedAt: nowIso() },
+        ':u': user.name,
+        ':t': nowIso(),
+      },
     }),
   );
   if (meta.docType !== 'engineering') {
@@ -292,7 +309,7 @@ export async function setBom(id: string, event: Event, user: User): Promise<Resu
       new UpdateCommand({ TableName: env.table, Key: keys.template(id), UpdateExpression: 'SET docType = :d', ExpressionAttributeValues: { ':d': 'engineering' } }),
     );
   }
-  return json(200, { templateId: id, version, lines });
+  return json(200, { templateId: id, version, lines, source: { fileName, sheet: b.source?.sheet, rows: lines.length, importedBy: user.name } });
 }
 
 /** BOM multiplier settings: numeric intake field keys (summed) and the name of one unit. */
