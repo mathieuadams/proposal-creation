@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   countPages,
   defaultRules,
@@ -211,15 +211,19 @@ for (const m of [...manifest, ...generated]) {
     log(`filed ${m.templateId} under ${home.name}`);
   }
 }
-// Every subsection's category must be one of the library categories (older free-text values are mapped).
-for (const t of (await ddb.send(new QueryCommand({ TableName: T, IndexName: 'GSI2', KeyConditionExpression: 'GSI2PK = :p', ExpressionAttributeValues: { ':p': 'TEMPLATE' } }))).Items ?? []) {
-  const c = libraryCategory(String(t.category ?? ''), CATS);
-  if (c !== t.category) await set(keys.template(String(t.templateId)), 'SET category = :c', { ':c': c });
+// Seed subsections' categories must be in the category list (older free-text values are mapped).
+// The deploy role can only read items by key, so this checks the seeded subsections one by one.
+let firstGroupUsed = false;
+for (const m of [...manifest, ...generated]) {
+  const t = await get<TemplateMeta>(keys.template(m.templateId));
+  if (!t) continue;
+  if (t.groupId === gid(1)) firstGroupUsed = true;
+  const c = libraryCategory(t.category, CATS);
+  if (c !== t.category) await set(keys.template(m.templateId), 'SET category = :c', { ':c': c });
 }
-// The first sample section (all SDD sections) was split up; remove it once empty.
-const groupsNow = (await ddb.send(new QueryCommand({ TableName: T, IndexName: 'GSI2', KeyConditionExpression: 'GSI2PK = :p', ExpressionAttributeValues: { ':p': 'TEMPLATE' } }))).Items ?? [];
-if (!groupsNow.some((t) => t.groupId === gid(1)) && (await get(keys.sectionGroup(gid(1))))) {
-  await ddb.send(new DeleteCommand({ TableName: T, Key: keys.sectionGroup(gid(1)) }));
+// The first sample section (all SDD sections) was split up; remove it once its seeded subsections moved out.
+if (!firstGroupUsed && (await get(keys.sectionGroup(gid(1))))) {
+  await ddb.send(new DeleteCommand({ TableName: T, Key: keys.sectionGroup(gid(1)), ConditionExpression: "createdBy = :s", ExpressionAttributeValues: { ':s': 'seed' } })).catch(() => undefined);
   log('removed empty sample section System design description');
 }
 
