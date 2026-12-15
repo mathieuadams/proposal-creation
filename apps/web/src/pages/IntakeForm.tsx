@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   SECTION_LABELS,
+  sectionVisible,
   evaluate,
   normaliseIntake,
   parseInclude,
@@ -17,7 +18,7 @@ import { api } from '../api';
 import { useSession } from '../App';
 import type { ProposalCtx } from './ProposalPage';
 
-const AUTOSAVE_MS = 10_000;
+const AUTOSAVE_MS = 1_500;
 
 export function IntakeForm({ ctx }: { ctx: ProposalCtx }) {
   const { schema } = useSession();
@@ -26,18 +27,28 @@ export function IntakeForm({ ctx }: { ctx: ProposalCtx }) {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
-  const [open, setOpen] = useState<Record<string, boolean>>({ header: true, general: true, project: false, scadaFunctions: false });
+  const [open, setOpen] = useState<Record<string, boolean>>({ header: true, general: true });
   const lockRef = useRef(ctx.proposal.lockVersion);
   lockRef.current = ctx.proposal.lockVersion;
   const draftRef = useRef(draft);
   draftRef.current = draft;
 
-  useEffect(() => setDraft(ctx.answers), [ctx.answers]);
+  // Answers coming back from our own save must not overwrite clicks made while the save was in flight;
+  // only a reload (e.g. after a conflict) replaces the draft.
+  const ownAnswers = useRef<IntakeAnswers | null>(null);
+  const savingRef = useRef(false);
+  useEffect(() => {
+    if (ctx.answers === ownAnswers.current) return;
+    setDraft(ctx.answers);
+    setDirty(false);
+  }, [ctx.answers]);
 
   const sections = useMemo(() => {
     const m = new Map<string, IntakeField[]>();
     for (const f of schema.fields.filter((x) => !x.hidden)) m.set(f.section, [...(m.get(f.section) ?? []), f]);
-    return [...m.entries()];
+    const order = Object.keys(SECTION_LABELS);
+    const rank = (s: string) => (order.indexOf(s) < 0 ? order.length : order.indexOf(s));
+    return [...m.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
   }, [schema]);
 
   const errors = useMemo(() => validateIntake(draft, { requireAll: true, schema }), [draft, schema]);
@@ -45,31 +56,37 @@ export function IntakeForm({ ctx }: { ctx: ProposalCtx }) {
   const missingRequired = errors.length;
 
   async function save(): Promise<boolean> {
-    if (!ctx.canEdit) return false;
-    const hardErrors = validateIntake(draftRef.current, { schema });
+    if (!ctx.canEdit || savingRef.current) return false;
+    const sent = draftRef.current;
+    const hardErrors = validateIntake(sent, { schema });
     if (hardErrors.length) return false;
+    savingRef.current = true;
     setSaving(true);
     try {
-      const r = await api.saveIntake(ctx.proposal.proposalId, draftRef.current, lockRef.current);
+      const r = await api.saveIntake(ctx.proposal.proposalId, sent, lockRef.current);
+      lockRef.current = r.proposal.lockVersion;
+      ownAnswers.current = r.answers;
       ctx.setProposal(r.proposal);
       ctx.setAnswers(r.answers);
-      setDirty(false);
+      // Still dirty if the user changed something while this save was running; the next autosave sends it.
+      if (draftRef.current === sent) setDirty(false);
       setSavedAt(new Date().toLocaleTimeString());
       return true;
     } catch (e) {
       ctx.handleError(e);
       return false;
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty || saving) return;
     const t = setTimeout(() => void save(), AUTOSAVE_MS);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, dirty]);
+  }, [draft, dirty, saving]);
 
   function set(key: string, value: IntakeAnswers[string]) {
     setDraft((d) => ({ ...d, [key]: value }));
@@ -101,6 +118,13 @@ export function IntakeForm({ ctx }: { ctx: ProposalCtx }) {
       </div>
       {sections.map(([section, fields]) => {
         const sectionErrors = fields.filter((f) => errorFor(f.key)).length;
+        if (!sectionVisible(section, draft)) {
+          return (
+            <div key={section} className="section-off muted small">
+              {SECTION_LABELS[section] ?? section} — not needed for a {String(draft.siteType)} site
+            </div>
+          );
+        }
         return (
           <fieldset key={section} className="card">
             <legend onClick={() => setOpen((o) => ({ ...o, [section]: !o[section] }))}>
@@ -110,7 +134,7 @@ export function IntakeForm({ ctx }: { ctx: ProposalCtx }) {
             {open[section] && (
               <div className="fields">
                 {fields.map((f) => (
-                  <Field key={f.key} field={f} value={draft[f.key]} error={errorFor(f.key)} disabled={!ctx.canEdit} onChange={(v) => set(f.key, v)} onBlur={() => dirty && void save()} />
+                  <Field key={f.key} field={f} value={draft[f.key]} error={errorFor(f.key)} disabled={!ctx.canEdit} onChange={(v) => set(f.key, v)} />
                 ))}
               </div>
             )}
@@ -193,20 +217,18 @@ function Field({
   error,
   disabled,
   onChange,
-  onBlur,
 }: {
   field: IntakeField;
   value: IntakeAnswers[string];
   error?: string;
   disabled: boolean;
   onChange: (v: IntakeAnswers[string]) => void;
-  onBlur: () => void;
 }) {
   const id = `f-${f.key}`;
   let input: JSX.Element;
   if (f.type === 'select') {
     input = (
-      <select id={id} value={String(value ?? '')} disabled={disabled} onChange={(e) => onChange(e.target.value || null)} onBlur={onBlur}>
+      <select id={id} value={String(value ?? '')} disabled={disabled} onChange={(e) => onChange(e.target.value || null)}>
         <option value="">—</option>
         {f.options?.map((o) => (
           <option key={o}>{o}</option>
@@ -216,7 +238,7 @@ function Field({
   } else if (f.type === 'multiselect') {
     const arr = Array.isArray(value) ? value : [];
     input = (
-      <div className="checks" onBlur={onBlur}>
+      <div className="checks">
         {f.options?.map((o) => (
           <label key={o}>
             <input
@@ -231,7 +253,7 @@ function Field({
       </div>
     );
   } else if (f.type === 'textarea') {
-    input = <textarea id={id} rows={4} value={String(value ?? '')} disabled={disabled} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />;
+    input = <textarea id={id} rows={4} value={String(value ?? '')} disabled={disabled} onChange={(e) => onChange(e.target.value)} />;
   } else {
     input = (
       <input
@@ -241,7 +263,6 @@ function Field({
         value={value === null || value === undefined ? '' : String(value)}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        onBlur={onBlur}
       />
     );
   }
