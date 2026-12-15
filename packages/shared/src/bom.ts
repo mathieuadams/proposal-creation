@@ -1,4 +1,4 @@
-import type { BomLine } from './types';
+import type { BomLine, IntakeAnswers, TemplateMeta } from './types';
 
 export interface CombinedBomRow {
   manufacturer: string;
@@ -6,8 +6,27 @@ export interface CombinedBomRow {
   description: string;
   unit: string;
   qty: number;
-  /** Section ids that call for this part, with their quantity. */
-  usedIn: { src: string; qty: number }[];
+  /** Section ids that call for this part: extended quantity, quantity per unit and number of units. */
+  usedIn: { src: string; qty: number; perUnit: number; units: number }[];
+}
+
+/** Number of BOM units a section needs for these intake answers (sum of its multiplier fields; 1 when none). */
+export function bomUnits(meta: Pick<TemplateMeta, 'bomMultiplierFields'> | undefined, intake: IntakeAnswers): number {
+  const fields = meta?.bomMultiplierFields ?? [];
+  if (!fields.length) return 1;
+  return fields.reduce((n, f) => {
+    const v = Number(intake[f]);
+    return n + (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+  }, 0);
+}
+
+export interface BomSection {
+  src: string;
+  title?: string;
+  unitName?: string;
+  lines: BomLine[];
+  /** Units of this section's BOM (from the intake form). Default 1. */
+  units?: number;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -96,16 +115,21 @@ export function cleanBomLines(raw: unknown): BomLine[] {
 }
 
 /** Sum quantities of the same part (manufacturer + part number) across sections. */
-export function aggregateBom(sections: { src: string; lines: BomLine[] }[]): CombinedBomRow[] {
+export function aggregateBom(sections: BomSection[]): CombinedBomRow[] {
   const map = new Map<string, CombinedBomRow>();
   for (const s of sections) {
+    const units = s.units ?? 1;
+    if (units <= 0) continue;
     for (const l of s.lines) {
       const k = `${norm(l.manufacturer)}|${norm(l.partNumber)}`;
       const row = map.get(k) ?? { manufacturer: l.manufacturer, partNumber: l.partNumber, description: l.description, unit: l.unit ?? 'ea', qty: 0, usedIn: [] };
-      row.qty += l.qty;
+      const ext = l.qty * units;
+      row.qty += ext;
       const u = row.usedIn.find((x) => x.src === s.src);
-      if (u) u.qty += l.qty;
-      else row.usedIn.push({ src: s.src, qty: l.qty });
+      if (u) {
+        u.qty += ext;
+        u.perUnit += l.qty;
+      } else row.usedIn.push({ src: s.src, qty: ext, perUnit: l.qty, units });
       if (!row.description && l.description) row.description = l.description;
       map.set(k, row);
     }
@@ -114,19 +138,23 @@ export function aggregateBom(sections: { src: string; lines: BomLine[] }[]): Com
 }
 
 const esc = (s: string) => s.replace(/\|/g, '/');
+const usedInText = (u: CombinedBomRow['usedIn'][number]) => (u.units === 1 ? `${u.src} (${u.qty})` : `${u.src} (${u.perUnit} x ${u.units} = ${u.qty})`);
 
 /** Markdown for the combined BOM page(s); rendered with renderTextDoc. */
-export function bomMarkdown(rows: CombinedBomRow[], title = 'Combined bill of materials'): string {
+export function bomMarkdown(rows: CombinedBomRow[], title = 'Combined bill of materials', sections: BomSection[] = []): string {
   const total = rows.reduce((n, r) => n + r.qty, 0);
+  const counts = sections.filter((s) => (s.units ?? 1) !== 1 || s.unitName);
   return [
     `# ${title}`,
     `${rows.length} line items, ${total} units in total. Quantities are summed across every engineering section in this proposal.`,
-    '',
+    ...(counts.length
+      ? ['', '| Section | Units | Basis |', '| --- | --- | --- |', ...counts.map((s) => `| ${esc(s.title ?? s.src)} | ${s.units ?? 1} | ${esc(s.unitName ?? 'unit')} |`), '']
+      : ['']),
     '| # | Manufacturer | Part number | Description | Qty | Used in |',
     '| --- | --- | --- | --- | --- | --- |',
     ...rows.map(
       (r, i) =>
-        `| ${i + 1} | ${esc(r.manufacturer)} | **${esc(r.partNumber)}** | ${esc(r.description)} | ${r.qty} ${esc(r.unit)} | ${r.usedIn.map((u) => `${u.src} (${u.qty})`).join(', ')} |`,
+        `| ${i + 1} | ${esc(r.manufacturer)} | **${esc(r.partNumber)}** | ${esc(r.description)} | ${r.qty} ${esc(r.unit)} | ${r.usedIn.map(usedInText).join(', ')} |`,
     ),
   ].join('\n');
 }
@@ -135,6 +163,6 @@ export function bomCsv(rows: CombinedBomRow[]): string {
   const q = (s: string | number) => `"${String(s).replace(/"/g, '""')}"`;
   return [
     ['Manufacturer', 'Part Number', 'Description', 'Qty', 'Unit', 'Used in'].map(q).join(','),
-    ...rows.map((r) => [r.manufacturer, r.partNumber, r.description, r.qty, r.unit, r.usedIn.map((u) => `${u.src} (${u.qty})`).join('; ')].map(q).join(',')),
+    ...rows.map((r) => [r.manufacturer, r.partNumber, r.description, r.qty, r.unit, r.usedIn.map(usedInText).join('; ')].map(q).join(',')),
   ].join('\n');
 }

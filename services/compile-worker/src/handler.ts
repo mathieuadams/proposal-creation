@@ -6,6 +6,8 @@ import {
   APPENDIX_PREFIX,
   aggregateBom,
   bomMarkdown,
+  bomUnits,
+  type TemplateMeta,
   renderTextDoc,
   type BomLine,
   expandToPages,
@@ -118,7 +120,13 @@ export async function compileVersion(msg: Message): Promise<void> {
   let layout = pages;
   if (placement !== 'none' && boms.size) {
     const order = [...new Set(pages.map((x) => x.src))].filter((src) => boms.has(src));
-    const md = bomMarkdown(aggregateBom(order.map((src) => ({ src, lines: boms.get(src)! }))));
+    const bomSections = await Promise.all(
+      order.map(async (src) => {
+        const meta = await get<TemplateMeta>(keys.template(src));
+        return { src, title: meta?.title, unitName: meta?.bomUnitName, lines: boms.get(src)!, units: bomUnits(meta, ver.intakeSnapshot) };
+      }),
+    );
+    const md = bomMarkdown(aggregateBom(bomSections), 'Combined bill of materials', bomSections);
     const doc = await renderTextDoc(md, 'Combined bill of materials');
     sources.set(`${BOM_SRC}@1`, doc.bytes);
     const bomPages = Array.from({ length: doc.pageCount }, (_, i) => ({ src: BOM_SRC, v: 1, p: i + 1 }));

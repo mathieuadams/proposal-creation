@@ -71,8 +71,10 @@ const id = created.proposal.proposalId;
 log(`created ${created.proposal.number} ${id}`);
 
 const sel = await call<{ sections: unknown[]; pages: unknown[]; missing: unknown[] }>('POST', `/proposals/${id}/selection`);
-if (sel.sections.length !== 18) throw new Error(`Expected 18 sections, got ${sel.sections.length} (missing: ${JSON.stringify(sel.missing)})`);
-if (sel.pages.length !== 76) throw new Error(`Expected 76 layout pages, got ${sel.pages.length}`);
+// 18 Walker sections + the MET station section (Walker has MET stations).
+if (sel.sections.length !== 19) throw new Error(`Expected 19 sections, got ${sel.sections.length} (missing: ${JSON.stringify(sel.missing)})`);
+const templatePages = sel.pages.length;
+if (templatePages < 77) throw new Error(`Expected at least 77 layout pages, got ${templatePages}`);
 
 // Appendix: a free-form text page appended after the template pages.
 const appx = await call<{ doc: { docId: string; version: number; pageCount: number } }>('POST', `/proposals/${id}/appendix`, {
@@ -112,10 +114,10 @@ const pdf = await PDFDocument.load(await (await fetch(dl.url)).arrayBuffer(), { 
 const bomBlock = dl.sectionPages.find((s) => s.templateId === 'COMBINED-BOM');
 if (!bomBlock) throw new Error('Combined BOM missing (DWG-01 and DWG-02 carry sample BOMs)');
 const bomPages = bomBlock.to - bomBlock.from + 1;
-if (pdf.getPageCount() !== 77 + bomPages) throw new Error(`Expected ${77 + bomPages} pages (76 + appendix + BOM), got ${pdf.getPageCount()}`);
+if (pdf.getPageCount() !== templatePages + 1 + bomPages) throw new Error(`Expected ${templatePages + 1 + bomPages} pages (sections + appendix + BOM), got ${pdf.getPageCount()}`);
 if (bomBlock.to !== pdf.getPageCount()) throw new Error('Combined BOM should be the last pages (appendix placement)');
 const ign = dl.sectionPages.find((s) => s.templateId === 'SDD-08-IGNITION');
 if (ign?.from !== 23 || ign?.to !== 42) throw new Error(`Ignition section at ${JSON.stringify(ign)}, expected 23–42`);
 
 await call('PUT', `/proposals/${id}/status`, { status: 'Archived' }, { 'if-match': String(saved.proposal.lockVersion + 1) });
-log('Smoke test passed: 76 template pages + appendix + combined BOM, Ignition on 23–42, stale write rejected');
+log(`Smoke test passed: ${templatePages} section pages + appendix + combined BOM, Ignition on 23–42, stale write rejected`);

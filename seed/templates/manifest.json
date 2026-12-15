@@ -208,7 +208,12 @@
     "kind": "section",
     "owningTeam": "Engineering",
     "docType": "engineering",
-    "bom": "boms/DWG-01-FIELDPANEL.csv"
+    "bom": "boms/FNE.csv",
+    "bomMultiplierFields": [
+      "pvFneCount",
+      "bessFneCount"
+    ],
+    "bomUnitName": "FNE"
   },
   {
     "templateId": "DWG-02-RACK",

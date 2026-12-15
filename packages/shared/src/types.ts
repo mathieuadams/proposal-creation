@@ -81,6 +81,13 @@ export interface TemplateMeta {
   category: string;
   owningTeam?: string;
   docType?: DocType;
+  /**
+   * How many units of this section's BOM a proposal needs: the sum of these numeric intake
+   * fields (e.g. pvFneCount + bessFneCount). No fields = 1 unit.
+   */
+  bomMultiplierFields?: string[];
+  /** Name of one unit, e.g. "MET station" or "FNE" (used in the BOM roll-up). */
+  bomUnitName?: string;
   defaultOrder: number;
   latestVersion: number;
   status: 'active' | 'retired';

@@ -280,3 +280,11 @@ tr.shared-part td { background: #f5f3ff; }
 .choice.on { border-color: var(--accent); background: var(--accent-soft); }
 a.link-badge { text-decoration: none; cursor: pointer; margin-right: 6px; }
 a.link-badge:hover { filter: brightness(.95); text-decoration: underline; }
+.unit-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: #3730a3; }
+.chip.zero { background: #f2f4f7; color: var(--muted); }
+.sec-open { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); text-align: left; }
+.sec-open:hover { color: var(--accent); }
+.modal.wide .editor-grid { grid-template-columns: minmax(0, 1fr) 300px; }
+.modal.wide .page-head h1 { font-size: 18px; }
+.modal.wide { width: min(1280px, 97vw); }
